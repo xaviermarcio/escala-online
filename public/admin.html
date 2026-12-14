@@ -5,13 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Admin · La Rose Escala</title>
   <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#14532d">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="La Rose Admin">
+  <link rel="manifest" href="manifest-admin.json">
+  <link rel="apple-touch-icon" href="assets/icon-192.svg">
   <link rel="icon" type="image/svg+xml" href="assets/icon-192.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="css/main.css">
   <link rel="stylesheet" href="css/admin.css">
+  <link rel="stylesheet" href="css/admin-mobile.css">
+  <link rel="stylesheet" href="css/lgpd.css">
 </head>
-<body>
+<body class="is-admin">
 
 <!-- ═══ LOGIN ═══ -->
 <div id="login-screen">
@@ -45,8 +54,8 @@
           <div class="login-form__brand-sub">Painel administrativo</div>
         </div>
       </div>
-      <div class="login-form__title">Bom dia 👋</div>
-      <div class="login-form__sub">Faça login para gerenciar as escalas</div>
+      <div class="login-form__title">Área do gestor</div>
+      <div class="login-form__sub">Entre com seu e-mail e senha para montar e publicar as escalas. Esta área é só para pessoas autorizadas.</div>
       <div class="field" style="margin-bottom:1rem">
         <label for="inp-email">E-mail</label>
         <input class="input" type="email" id="inp-email" placeholder="seu@email.com" autocomplete="email">
@@ -56,7 +65,13 @@
         <input class="input" type="password" id="inp-pass" placeholder="••••••••" autocomplete="current-password">
       </div>
       <button class="login-form__btn" id="btn-login" onclick="doLogin()">Entrar</button>
-      <div class="login-error" id="login-error"></div>
+      <div class="login-error" id="login-error" role="alert"></div>
+      <div class="login-help">
+        <button type="button" class="login-link" onclick="doReset()">Esqueci minha senha</button>
+        <a class="login-link" href="index.html">← Ver escala dos funcionários</a>
+      </div>
+      <p class="login-note">Não tem acesso? Peça ao responsável pelo sistema para cadastrar o seu e-mail.</p>
+      <div class="login-legal"><a href="privacidade.html#privacidade">Privacidade</a> · <a href="privacidade.html#termos">Termos de uso</a></div>
     </div>
   </div>
 
@@ -136,6 +151,7 @@
             <div class="pub-block__sub" id="pub-sub">Nenhum dado neste mês</div>
           </div>
           <button class="btn btn--success" id="btn-pub" onclick="publishToggle()">Publicar para funcionários</button>
+          <button class="btn btn--ghost btn--sm" onclick="openShare(false)" style="width:100%;margin-bottom:5px">🔗 Compartilhar link da escala</button>
           <button class="btn btn--ghost btn--sm" onclick="saveSchedule(false)" style="width:100%;margin-bottom:5px">💾 Salvar rascunho</button>
           <button class="btn btn--ghost btn--sm" onclick="openCopyModal()" style="width:100%;margin-bottom:5px">📋 Copiar mês anterior</button>
           <button class="btn btn--ghost btn--sm" onclick="openPatternModal()" style="width:100%;margin-bottom:5px">📆 Padrão semanal</button>
@@ -177,6 +193,22 @@
 
     <!-- ── EDITOR ── -->
     <section class="editor">
+      <!-- Barra do celular: mês, situação, alertas e publicar -->
+      <div class="m-bar" id="m-bar">
+        <div class="m-bar__month">
+          <button type="button" onclick="shiftMonth(-1)" aria-label="Mês anterior">‹</button>
+          <div class="m-bar__title"><b id="m-month">—</b><small id="m-store"></small></div>
+          <button type="button" onclick="shiftMonth(1)" aria-label="Próximo mês">›</button>
+        </div>
+        <div class="m-bar__row">
+          <span class="m-pill m-pill--empty" id="m-pill">—</span>
+          <button type="button" class="m-alerts" id="m-alerts" onclick="mOpen('alertas')">✓ Sem alertas</button>
+        </div>
+        <div class="m-bar__row">
+          <button type="button" class="btn btn--success m-pub" id="m-pub" onclick="publishToggle()">Publicar para funcionários</button>
+        </div>
+        <div class="m-save" id="m-save" aria-live="polite"></div>
+      </div>
       <div class="editor-top">
         <div>
           <div class="editor-title" id="editor-title">—</div>
@@ -187,13 +219,14 @@
           <button class="mode-sw__btn" id="mode-click" onclick="setMode('click')">👆 Clicar</button>
         </div>
       </div>
+      <div class="setor-bar" id="setor-bar" style="display:none"></div>
       <div id="fer-banner"></div>
       <div class="cal-grid" id="cal-grid"></div>
     </section>
 
     <!-- ── DRAG PANEL ── -->
     <div class="drag-panel" id="drag-panel">
-      <div class="drag-panel__tip">👆 Toque num item, depois toque no dia do calendário</div>
+      <div class="drag-panel__tip"><b>Passo 1:</b> escolha quem, o turno, folga ou ausência<span class="tip-p2"> · <b>Passo 2:</b> toque no dia do calendário</span></div>
       <div class="card">
         <div class="card__head"><span class="card__label">Funcionários</span></div>
         <div class="card__body" id="func-chips" style="display:flex;flex-direction:column;gap:6px"></div>
@@ -205,7 +238,7 @@
         </div>
         <div class="card__body" style="display:flex;flex-direction:column;gap:5px">
           <div id="turno-chips"></div>
-          <div class="off-drag-btn" draggable="true" ondragstart="onDragStartFolga(event)">
+          <div class="off-drag-btn" draggable="true" ondragstart="onDragStartFolga(event)" onclick="mobileFolga()">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8h1a4 4 0 0 1 0 8h-1"/><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/><line x1="6" y1="1" x2="6" y2="4"/><line x1="10" y1="1" x2="10" y2="4"/><line x1="14" y1="1" x2="14" y2="4"/></svg>
             Folga
           </div>
@@ -278,6 +311,7 @@
       </div>
     </div>
     <div class="modal__footer">
+      <button class="btn btn--ghost btn--sm" onclick="copyFromHolModal()">⎘ Copiar dia</button>
       <button class="btn btn--ghost btn--sm" onclick="closeHolModal()">Cancelar</button>
       <button class="btn btn--primary btn--sm" onclick="saveDay()">✓ Salvar dia</button>
     </div>
@@ -400,15 +434,17 @@
     </div>
     <div class="modal__body">
       <div id="func-list" class="func-manager-list" style="margin-bottom:1rem"></div>
+      <p class="m-help-line">Cada pessoa fica em um <b>setor</b>. É assim que o funcionário filtra a escala dele. Para remover ou trocar o setor, use a lista acima e depois toque em <b>Salvar equipe</b>.</p>
       <div class="sec-label">Adicionar funcionário</div>
       <div class="field" style="margin-bottom:.75rem">
         <label>Nome completo</label>
         <input class="input" type="text" id="fnew-name" placeholder="Ex: Maria Silva" maxlength="40">
       </div>
       <div class="field" style="margin-bottom:.75rem">
-        <label>Chave (gerada automaticamente)</label>
-        <input class="input" type="text" id="fnew-key" placeholder="mariasilva" maxlength="20">
+        <label for="fnew-setor">Setor</label>
+        <select class="input" id="fnew-setor" onchange="onNewSetorChange(this)" style="cursor:pointer"></select>
       </div>
+      <input type="hidden" id="fnew-key">
       <div class="field" style="margin-bottom:1rem">
         <label>Cor</label>
         <div class="func-colors" id="func-colors"></div>
@@ -417,12 +453,104 @@
     </div>
     <div class="modal__footer">
       <button class="btn btn--ghost btn--sm" onclick="closeFuncModal()">Fechar</button>
-      <button class="btn btn--primary btn--sm" onclick="saveFuncs()">💾 Salvar alterações</button>
+      <button class="btn btn--primary btn--sm" onclick="saveFuncs()">💾 Salvar equipe</button>
     </div>
   </div>
 </div>
 
+<!-- ═══ COMPARTILHAR LINK ═══ -->
+<div class="overlay" id="share-modal" style="display:none" onclick="if(event.target===this)closeShare()">
+  <div class="modal" style="max-width:460px">
+    <div class="modal__head">
+      <h2 class="modal__title" id="share-title">Compartilhar escala</h2>
+      <button class="modal__close" onclick="closeShare()" aria-label="Fechar">✕</button>
+    </div>
+    <div class="modal__body">
+      <p class="m-help-line" id="share-sub"></p>
+      <div class="field" style="margin-bottom:.75rem">
+        <label for="share-link">Link para a equipe</label>
+        <div style="display:flex;gap:8px">
+          <input class="input" id="share-link" readonly onfocus="this.select()" style="flex:1;min-width:0">
+          <button class="btn btn--primary btn--sm" onclick="shareCopyLink()">Copiar</button>
+        </div>
+      </div>
+      <div class="field" style="margin-bottom:1rem">
+        <label for="share-msg">Mensagem (você pode editar)</label>
+        <textarea class="input" id="share-msg" rows="4" style="height:auto;resize:vertical;padding:10px 12px;line-height:1.45"></textarea>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <button class="btn btn--success" onclick="shareWhats()">💬 Enviar pelo WhatsApp</button>
+        <button class="btn btn--ghost" id="share-native" onclick="shareNative()">📤 Compartilhar em outro app…</button>
+        <button class="btn btn--ghost" onclick="shareCopyMsg()">📋 Copiar mensagem</button>
+      </div>
+    </div>
+    <div class="modal__footer"><button class="btn btn--ghost btn--sm" onclick="closeShare()">Fechar</button></div>
+  </div>
+</div>
+
+<!-- ═══ MOBILE: aviso do passo 2, barra inferior e painéis ═══ -->
+<div class="m-pending" id="m-pending" hidden>
+  <span class="m-pending__txt"></span>
+  <button type="button" onclick="cancelPending()">Cancelar</button>
+</div>
+
+<nav class="m-nav" id="m-nav" aria-label="Menu principal">
+  <button type="button" class="m-nav__btn m-nav__btn--on" data-nav="escala" onclick="mNav('escala')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg><span>Escala</span></button>
+  <button type="button" class="m-nav__btn" data-nav="equipe" onclick="mNav('equipe')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>Equipe</span></button>
+  <button type="button" class="m-nav__btn" data-nav="turnos" onclick="mNav('turnos')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg><span>Turnos</span></button>
+  <button type="button" class="m-nav__btn" data-nav="arquivo" onclick="mNav('arquivo')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg><span>Meses</span></button>
+  <button type="button" class="m-nav__btn" data-nav="mais" onclick="mNav('mais')">
+    <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg><span>Mais</span></button>
+</nav>
+
+<div class="m-sheet-ov" id="m-sheet" hidden onclick="if(event.target===this)mClose()">
+  <div class="m-sheet" role="dialog" aria-modal="true" aria-labelledby="m-sheet-title">
+    <div class="m-sheet__grab"></div>
+    <div class="m-sheet__head"><h2 id="m-sheet-title"></h2><button type="button" onclick="mClose()" aria-label="Fechar">✕</button></div>
+    <div class="m-sheet__body" id="m-sheet-body"></div>
+  </div>
+</div>
+
+<template id="tpl-mais">
+  <div class="m-list">
+    <div class="m-who">Conectado como <b class="js-user-email"></b></div>
+    <button type="button" class="m-item" data-act="publishToggle"><span class="m-item__ic">📢</span><span><b id="m-item-pub">Publicar para funcionários</b><small>Libera a escala do mês para o celular da equipe</small></span></button>
+    <button type="button" class="m-item" data-act="shareLink"><span class="m-item__ic">🔗</span><span><b>Compartilhar link da escala</b><small>Copia ou envia pelo WhatsApp o link para a equipe</small></span></button>
+    <button type="button" class="m-item" data-act="saveSchedule(false)"><span class="m-item__ic">💾</span><span><b>Salvar rascunho</b><small>Tudo já salva sozinho; use para registrar no histórico</small></span></button>
+    <button type="button" class="m-item" data-act="openPatternModal"><span class="m-item__ic">📆</span><span><b>Padrão semanal</b><small>Preenche o mês inteiro com um modelo de semana</small></span></button>
+    <button type="button" class="m-item" data-act="openCopyModal"><span class="m-item__ic">📋</span><span><b>Copiar mês anterior</b><small>Começa este mês igual ao mês passado</small></span></button>
+    <button type="button" class="m-item" data-act="openSwapModal"><span class="m-item__ic">🔄</span><span><b>Registrar troca de turno</b><small>Dois funcionários trocam de dia</small></span></button>
+    <button type="button" class="m-item" data-act="openHistoryModal"><span class="m-item__ic">🕘</span><span><b>Histórico de alterações</b><small>Quem mudou o quê e quando</small></span></button>
+    <button type="button" class="m-item" data-act="exportSchedulePDF"><span class="m-item__ic">📄</span><span><b>Exportar PDF</b><small>Para imprimir ou mandar no WhatsApp</small></span></button>
+    <button type="button" class="m-item" data-act="openPublic"><span class="m-item__ic">👁</span><span><b>Ver como o funcionário vê</b><small>Abre a escala pública</small></span></button>
+    <button type="button" class="m-item" data-act="mOpen('ajuda')"><span class="m-item__ic">❓</span><span><b>Como usar este painel</b><small>Passo a passo para montar a escala</small></span></button>
+    <button type="button" class="m-item m-item--install" data-act="mInstall" hidden><span class="m-item__ic">📲</span><span><b>Instalar como aplicativo</b><small>Ícone na tela inicial do celular</small></span></button>
+    <a class="m-item" href="privacidade.html"><span class="m-item__ic">🔒</span><span><b>Privacidade e termos</b><small>LGPD, cookies e termo de uso</small></span></a>
+    <button type="button" class="m-item m-item--danger" data-act="clearSchedule"><span class="m-item__ic">🗑</span><span><b>Limpar este mês</b><small>Apaga toda a escala do mês (pede confirmação)</small></span></button>
+    <button type="button" class="m-item m-item--out" data-act="doLogout"><span class="m-item__ic">🚪</span><span><b>Sair</b><small>Encerrar o acesso neste aparelho</small></span></button>
+  </div>
+</template>
+
+<template id="tpl-ajuda">
+  <ol class="m-steps">
+    <li><b>Escolha o mês</b> nas setas ‹ › no topo da tela e a loja nas abas coloridas.</li>
+    <li><b>Passo 1 — escolha o que colocar:</b> na faixa de baixo, toque em <i>quem vai trabalhar</i>, em um <i>turno</i>, em <i>Folga</i> ou em uma <i>ausência</i> (atestado, férias…).</li>
+    <li><b>Passo 2 — toque no dia</b> do calendário. Se escolheu uma pessoa, aparece a lista de horários; se escolheu um turno, aparece a lista de pessoas.</li>
+    <li><b>Para ver ou corrigir um dia inteiro</b>, toque no dia sem escolher nada antes. Dá para trocar horários, marcar feriado e copiar o dia.</li>
+    <li><b>Tudo salva sozinho como rascunho.</b> Os funcionários só veem quando você toca em <b>Publicar para funcionários</b>. Depois de publicado, qualquer alteração já fica visível na hora.</li>
+    <li><b>Regra 5x2 (a partir de 16/12/2026):</b> cada pessoa precisa de 2 folgas por semana, em quaisquer dias. O contador de alertas mostra quem está fora da regra — toque nele para ver.</li>
+    <li><b>Errou?</b> Toque no dia e remova. Mês inteiro errado? Em <i>Mais → Limpar este mês</i>.</li>
+  </ol>
+  <button type="button" class="btn btn--primary m-ok" onclick="mClose()">Entendi</button>
+</template>
+
 <script type="module" src="js/admin.js"></script>
+<script type="module" src="js/admin-ui.js"></script>
+<script src="js/lgpd.js" defer></script>
 
 <!-- Copy day modal -->
 <div class="overlay" id="copy-day-modal" style="display:none" onclick="if(event.target===this)closeCopyDayModal()">

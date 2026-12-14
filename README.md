@@ -31,6 +31,7 @@ Sistema de gestão de escalas de trabalho para a **La Rose Hortifruti** — duas
 ## ✨ Funcionalidades
 
 ### Painel do colaborador — público
+- **Filtro por setor** (Operador · Reposição · Cozinha…) — o colaborador escolhe o setor dele e vê só aquela escala; a escolha fica lembrada no aparelho (se ele permitir)
 - Seleção de loja a cada acesso (Entre Lagos · Itapoã Parque)
 - Calendário mensal com nome e horário de cada turno
 - Filtro por colaborador — resumo individual com total de turnos, folgas e dias livres
@@ -41,6 +42,13 @@ Sistema de gestão de escalas de trabalho para a **La Rose Hortifruti** — duas
 - Responsivo: desktop, tablet e mobile (portrait + landscape)
 
 ### Painel administrativo — autenticado
+- **Mobile-first com cara de app** — barra inferior (Escala · Equipe · Turnos · Meses · Mais), painéis que sobem de baixo, alvos de toque ≥ 44 px, instalável na tela inicial (PWA)
+- **Montar escala no celular em 2 toques** — Passo 1: escolher quem / turno / folga / ausência · Passo 2: tocar no dia (um aviso fixo no topo guia o passo 2)
+- **Feedback claro** — avisos verdes e vermelhos, estado "✓ Salvo 14:32 · já visível" ou "✕ Não salvou", confirmação antes de publicar, limpar mês, remover funcionário e sair
+- **Guia "Como usar"** abre na primeira entrada no celular e fica em *Mais → Como usar este painel*
+- **Setores** — cada funcionário tem um setor (criado na hora, sem mexer em código); o editor filtra por setor
+- **Regra 5×2** (a partir de 16/12/2026) — alertas de 2 folgas por semana (rotativas) e máx. 5 dias trabalhados
+- "Esqueci minha senha" na tela de login
 - Login com e-mail e senha (Firebase Authentication)
 - Gerenciamento independente por loja
 - **Drag & drop** no desktop — arrastar funcionário ou turno para o dia
@@ -96,16 +104,24 @@ ESCALA-ONLINE/
 │   ├── css/
 │   │   ├── main.css                 # Design system: tokens, reset, componentes
 │   │   ├── index.css                # Estilos do painel público
-│   │   └── admin.css                # Estilos do painel administrativo
+│   │   ├── admin.css                # Estilos do painel administrativo (desktop)
+│   │   ├── admin-mobile.css         # Camada mobile-first do admin + componentes novos
+│   │   └── lgpd.css                 # Banner de cookies
 │   ├── js/
 │   │   ├── firebase-config.js       # ⚠️ NÃO commitar — credenciais + config das lojas
 │   │   ├── firebase-config.example.js  # Template para novos ambientes
+│   │   ├── setores.js               # Setores padrão (Operador, Reposição, Cozinha) + helper
+│   │   ├── lgpd.js                  # Banner de cookies / consentimento (LGPD)
 │   │   ├── app.js                   # Lógica do painel público
-│   │   └── admin.js                 # Lógica do painel administrativo
+│   │   ├── admin.js                 # Lógica do painel administrativo
+│   │   └── admin-ui.js              # Camada mobile do admin (barra inferior, painéis, ajuda, PWA)
 │   ├── 404.html
 │   ├── admin.html                   # Painel administrativo
 │   ├── index.html                   # Painel do colaborador
-│   └── manifest.json                # PWA manifest
+│   ├── privacidade.html             # Política de Privacidade, Termos de Uso e Cookies
+│   ├── sw.js                        # Service worker (rede primeiro; instalável)
+│   ├── manifest.json                # PWA do painel público
+│   └── manifest-admin.json          # PWA do admin
 ├── .gitignore
 ├── firebase.json
 ├── firestore.indexes.json
@@ -150,7 +166,7 @@ historico_loja2/            # Log de alterações — Loja 2
 configuracoes/
   config_loja1              # Funcionários da Loja 1
   config_loja2              # Funcionários da Loja 2
-    funcionarios: [{key, label, bg, text, border}]
+    funcionarios: [{key, label, setor, bg, text, border}]
 
   turnos_loja1              # Turnos da Loja 1
   turnos_loja2              # Turnos da Loja 2
@@ -248,10 +264,45 @@ https://larose-escala.firebaseapp.com/*
 |---|---|
 | Descanso mínimo entre jornadas | 11 horas |
 | Máximo de domingos consecutivos | 2 |
-| Folgas por semana | 1 |
-| Base por turno para h. extra | 500 min (8h20) |
+| **Escala 5×2 (a partir de 16/12/2026)** | **2 folgas por semana, em quaisquer dias; máx. 5 dias trabalhados** |
+| Escala 6×1 (semanas anteriores) | 1 folga por semana |
+| Base por turno para h. extra | 8h20 (500 min) antes de 16/12/2026 · 8h (480 min) depois |
 
-> Quando a legislação mudar (5×2 · 40h semanais), ajuste o objeto `CLT` em `firebase-config.js`.
+- A semana que **começa antes** de 16/12 (ex.: 14–20/12) segue a regra antiga; a primeira semana cobrada em 5×2 é 21–27/12.
+- Semanas incompletas nas pontas do mês (menos de 7 dias) seguem a regra antiga de "pelo menos 1 folga".
+- Configurável no objeto `CLT` de `firebase-config.js`: `inicio5x2`, `folgasPorSemana5x2`, `baseTurnoMin5x2`.
+- Os alertas são apoio à gestão e **não substituem** a análise da contabilidade ou do responsável legal.
+
+---
+
+## 🧩 Setores
+
+Cada funcionário tem um campo `setor` (texto). Os padrões são **Operador, Reposição e Cozinha** (`public/js/setores.js`); novos setores nascem em **Equipe → Setor → ➕ Novo setor…**. Quem não tem setor aparece como **Geral**.
+
+- Painel público: o filtro **Meu setor** aparece quando há mais de um setor na escala.
+- Admin: filtro **Setor** acima do calendário; a lista de funcionários é agrupada por setor.
+
+---
+
+## 👤 Dar acesso de gestor a outra pessoa
+
+O admin usa o Firebase Authentication — não há cadastro dentro do app. Para autorizar alguém:
+
+1. Firebase Console → **Authentication → Users → Add user** (e-mail + senha provisória).
+2. Envie o link `…/admin.html`. A pessoa pode trocar a senha em **Esqueci minha senha**.
+3. Para remover o acesso: desative ou exclua o usuário no mesmo painel.
+
+> Hoje **todo usuário autenticado pode editar as duas lojas** (ver `firestore.rules`). Se cada gestor precisar de uma loja só, use *custom claims* e restrinja por `request.auth.token`.
+
+---
+
+## 🔒 LGPD
+
+- Banner de cookies na primeira visita (público e admin): **Aceitar**, **Só o essencial** ou **Gerenciar**. A escolha fica em `localStorage` (`lr_lgpd`) e pode ser mudada em **Cookies** (rodapé).
+- Sem cookies de publicidade ou rastreamento. "Preferências" = lembrar loja e setor no aparelho.
+- `public/privacidade.html` traz Política de Privacidade, Termos de Uso e Cookies.
+- ⚠️ Antes de publicar, preencha em `privacidade.html` os trechos marcados em amarelo (**razão social/CNPJ** e **e-mail do responsável**). O texto é um modelo e deve ser revisado por um advogado.
+- O painel público mostra o **tipo** da ausência (ex.: "Atestado"). Isso pode revelar dado de saúde de um colega — avalie exibir só "Ausente" publicamente.
 
 ---
 

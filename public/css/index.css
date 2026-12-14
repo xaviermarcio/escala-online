@@ -224,7 +224,7 @@
 .off-day__wd { font-size: .625rem; font-weight: 600; color: var(--green); opacity: .8; }
 
 /* ── Calendar ── */
-.calendar { display: grid; grid-template-columns: repeat(7,1fr); gap: 4px; }
+.calendar { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 4px; }
 
 .cal-wday {
   text-align: center; font-size: .5625rem; font-weight: 800;
@@ -560,3 +560,40 @@
 }
 
 @keyframes fadeUp { from { opacity:0; transform:translateY(4px); } }
+
+
+/* ── Setor (filtro do colaborador) ── */
+.setor-bar { display: flex; align-items: center; gap: 10px; margin: 0 0 .75rem; padding: .625rem .75rem;
+  background: var(--surface, #fff); border: 1px solid var(--border, #e2e8f0); border-radius: 14px; }
+.setor-bar__lbl { font-size: .6875rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted, #64748b); flex: 0 0 auto; }
+.setor-pills { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; flex: 1; padding: 2px; }
+.setor-pills::-webkit-scrollbar { display: none; }
+.setor-pill { flex: 0 0 auto; min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1.5px solid var(--border, #e2e8f0);
+  background: var(--surface, #fff); color: var(--text, #0f172a); font: inherit; font-size: .9375rem; font-weight: 800; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.setor-pill small { opacity: .55; font-weight: 700; margin-left: 4px; }
+.setor-pill:active { transform: scale(.97); }
+.setor-pill--on { background: var(--loja-color); border-color: var(--loja-color); color: #fff; }
+@media (max-width: 560px) {
+  .setor-bar { flex-direction: column; align-items: stretch; gap: 6px; }
+  .setor-pills { flex-wrap: wrap; overflow: visible; }
+  .setor-pill { flex: 1 1 auto; }
+}
+
+/* ── Links legais ── */
+.legal-links { display: block; margin-top: .5rem; font-size: .75rem; }
+.legal-links a { color: inherit; opacity: .75; }
+.ss-card .legal-links { text-align: center; margin-top: 1rem; color: var(--muted, #64748b); }
+@media print { .setor-bar, .legal-links { display: none !important; } }
+
+/* Cabeçalho: nomes longos de loja (ex.: "Itapoã Parque") não podem sobrepor os botões */
+@media (max-width: 430px) {
+  .header__inner { gap: 8px; }
+  .header__sub, .ha-month { display: none !important; }
+  .ha-btn--store .ha-lbl { font-size: .75rem; }
+}
+
+.setor-pill .ic { width: 18px; height: 18px; margin-right: 4px; vertical-align: -3px; }
+.setor-pill { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.setor-pill .ic { display: block; flex: 0 0 auto; margin: 0; vertical-align: baseline; }
+.calendar > *{min-width:0}
+.cal-day .chip,.cal-day [class*="chip"]{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
