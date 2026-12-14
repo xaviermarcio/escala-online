@@ -4,10 +4,11 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
 import { getFirestore, doc, getDoc, setDoc, deleteDoc, collection, getDocs, addDoc, query, orderBy, limit }
   from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
-import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged }
+import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, sendPasswordResetEmail }
   from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
 import { FIREBASE_CONFIG, LOJAS, FUNCIONARIOS, TURNOS_PADRAO, FERIADOS_DF, CLT, AUSENCIAS }
   from './firebase-config.js';
+import { SETORES_PADRAO, SETOR_SEM, setorDe, setorIcone } from './setores.js';
 
 // ── Init ─────────────────────────────────────
 const app  = initializeApp(FIREBASE_CONFIG);
@@ -35,6 +36,12 @@ let ferCache   = {};
 let pendingFer = [];
 let selCopyKey = null;
 let patternState = {};
+let setorAdmin = 'todos';                       // filtro de setor no editor
+const setoresDaEquipe = () => [...new Set(funcs.map(setorDe))];
+const funcsVis = () => setorAdmin==='todos' ? funcs : funcs.filter(f => setorDe(f)===setorAdmin);
+const isMobileUI = () => window.matchMedia('(max-width: 900px)').matches;
+const abrev = f => { const n = f.label.split(' ')[0]; return n.charAt(0).toUpperCase() + n.slice(1,4).toLowerCase(); };
+const hojeHora = () => new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
 
 // ── Helpers ───────────────────────────────────
 const mKey   = (y,m) => `${y}-${String(m+1).padStart(2,'0')}`;
@@ -53,14 +60,31 @@ function shiftMinutes(timeStr) {
 }
 // Standard shift is 8h20 (500 min) — CLT base
 const BASE_SHIFT_MINS = 500;
+
+// ── Regime 5x2 (vigente a partir de 16/12/2026) ──
+// Valores podem ser sobrescritos em firebase-config.js (CLT.inicio5x2, CLT.baseTurnoMin5x2...)
+const R5X2_INICIO   = new Date(...(CLT.inicio5x2 || '2026-12-16').split('-').map((n,i)=>i===1?+n-1:+n));
+const R5X2_BASE_MIN = CLT.baseTurnoMin5x2 ?? 480;   // 8h/dia — confirmar com contabilidade
+const R5X2_FOLGAS   = CLT.folgasPorSemana5x2 ?? 2;  // folgas em QUAISQUER dias da semana
+const R5X2_MAX_DIAS = 7 - R5X2_FOLGAS;              // máx. dias trabalhados por semana
+const is5x2   = (y,m,d) => new Date(y,m,d) >= R5X2_INICIO;
+const baseMin = (y,m,d) => is5x2(y,m,d) ? R5X2_BASE_MIN : BASE_SHIFT_MINS;
 const col    = id => `escalas_${id}`;
 const fByKey = k => funcs.find(x => x.key===k) || { bg:'#f1f5f9', text:'#475569', border:'#e2e8f0', label:k, key:k };
 const lojaInfo = () => LOJAS.find(l => l.id===lojaId);
 
 // ── Toast ─────────────────────────────────────
-window.toast = (msg, dur=2800) => {
+// toast(msg)               → informação
+// toast(msg, 'ok'|'err'|'warn') → feedback colorido com ícone (erros ficam mais tempo)
+window.toast = (msg, a, b) => {
+  const type = typeof a === 'string' ? a : 'info';
+  const dur  = typeof a === 'number' ? a : (b || (type==='err' ? 5200 : type==='warn' ? 4200 : 2800));
+  const icon = { ok:'✓', err:'✕', warn:'⚠', info:'' }[type];
   const t = document.createElement('div');
-  t.className = 'toast'; t.textContent = msg;
+  t.className = `toast toast--${type}`;
+  t.setAttribute('role', type==='err' ? 'alert' : 'status');
+  t.textContent = icon ? `${icon}  ${msg}` : msg;
+  document.querySelectorAll('.toast').forEach(x => x.remove());   // um aviso por vez
   document.body.appendChild(t);
   setTimeout(() => {
     t.style.animation = 'toastOut .2s ease forwards';
@@ -68,16 +92,53 @@ window.toast = (msg, dur=2800) => {
   }, dur);
 };
 
+// ── Compartilhar link da escala ───────────────
+// Link direto para a loja (pula a tela de escolher loja no celular do funcionário)
+const DOMINIO_PUBLICO = 'https://larose-escala.web.app/';
+const linkPublico = () => {
+  const base = /^(localhost|127\.)/.test(location.hostname) ? location.href : DOMINIO_PUBLICO;
+  return new URL(`index.html?loja=${lojaId}`, base).href;
+};
+function msgCompartilhar() {
+  return `📅 Escala de ${ML[vM]} ${vY} — ${lojaInfo().nome}\nJá está disponível para consulta:\n${linkPublico()}`;
+}
+window.openShare = fresh => {
+  if (!meta.published) { toast('Publique a escala antes de compartilhar o link.', 'warn'); return; }
+  document.getElementById('share-title').textContent = fresh ? '✓ Escala publicada!' : 'Compartilhar escala';
+  document.getElementById('share-sub').textContent =
+    `${ML[vM]} ${vY} · ${lojaInfo().nome}. Envie o link para a equipe — ele abre direto na escala desta loja.`;
+  document.getElementById('share-link').value = linkPublico();
+  document.getElementById('share-msg').value  = msgCompartilhar();
+  document.getElementById('share-native').style.display = navigator.share ? '' : 'none';
+  document.getElementById('share-modal').style.display = 'flex';
+};
+window.closeShare = () => { document.getElementById('share-modal').style.display = 'none'; };
+async function copiar(txt) {
+  try { await navigator.clipboard.writeText(txt); return true; }
+  catch (e) {
+    const t = document.createElement('textarea'); t.value = txt; document.body.appendChild(t); t.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch (_) {} t.remove(); return ok;
+  }
+}
+window.shareCopyLink = async () => { const ok = await copiar(linkPublico()); toast(ok ? 'Link copiado!' : 'Não foi possível copiar. Selecione e copie manualmente.', ok ? 'ok' : 'err'); };
+window.shareCopyMsg  = async () => { const ok = await copiar(document.getElementById('share-msg').value); toast(ok ? 'Mensagem copiada!' : 'Não foi possível copiar.', ok ? 'ok' : 'err'); };
+window.shareWhats    = () => window.open('https://wa.me/?text=' + encodeURIComponent(document.getElementById('share-msg').value), '_blank', 'noopener');
+window.shareNative   = () => navigator.share({ title: 'Escala La Rose', text: document.getElementById('share-msg').value }).catch(() => {});
+
 // ── Auth ──────────────────────────────────────
 onAuthStateChanged(auth, user => {
   if (user) {
     userEmail = user.email;
+    window.__userEmail = user.email;
+    document.querySelectorAll('.js-user-email').forEach(el => el.textContent = user.email);
     document.getElementById('login-screen').style.display = 'none';
     document.getElementById('app-screen').style.display   = 'block';
     buildLojaTabs(lojaId);
-    loadIdx().then(() => loadMonth());
-  loadFuncsFromDB();
-  loadTurnos();
+    loadTurnos();
+    // Equipe salva no Firestore precisa estar pronta ANTES do 1º render
+    loadFuncsFromDB(lojaId)
+      .then(() => loadIdx())
+      .then(() => loadMonth());
   } else {
     document.getElementById('login-screen').style.display = 'flex';
     document.getElementById('app-screen').style.display   = 'none';
@@ -94,11 +155,29 @@ window.doLogin = async () => {
   btn.disabled  = true;
   try { await signInWithEmailAndPassword(auth, em, pw); }
   catch(e) {
-    err.textContent = e.code === 'auth/invalid-credential' ? 'E-mail ou senha incorretos.' : 'Erro ao entrar.';
+    const msgs = {
+      'auth/invalid-credential':   'E-mail ou senha incorretos. Confira e tente de novo.',
+      'auth/invalid-email':        'Digite um e-mail válido.',
+      'auth/too-many-requests':    'Muitas tentativas. Aguarde alguns minutos ou use “Esqueci minha senha”.',
+      'auth/network-request-failed':'Sem internet. Verifique a conexão e tente de novo.',
+      'auth/user-disabled':        'Este acesso foi desativado. Fale com o responsável pelo sistema.',
+    };
+    err.textContent = msgs[e.code] || 'Não foi possível entrar. Tente novamente.';
     btn.innerHTML = 'Entrar'; btn.disabled = false;
   }
 };
-window.doLogout = () => signOut(auth);
+window.doLogout = () => { if (confirm('Sair do painel administrativo?')) signOut(auth); };
+window.doReset = async () => {
+  const em  = document.getElementById('inp-email').value.trim();
+  const err = document.getElementById('login-error');
+  err.className = 'login-error';
+  if (!em) { err.textContent = 'Digite seu e-mail acima e toque em “Esqueci minha senha” de novo.'; return; }
+  try {
+    await sendPasswordResetEmail(auth, em);
+    err.className = 'login-error login-error--ok';
+    err.textContent = 'Se este e-mail tiver acesso, enviamos um link para criar uma nova senha.';
+  } catch(e) { err.textContent = 'Não foi possível enviar. Confira o e-mail digitado.'; }
+};
 document.getElementById('inp-pass').addEventListener('keydown', e => { if(e.key==='Enter') doLogin(); });
 
 // ── Loja tabs ─────────────────────────────────
@@ -116,12 +195,15 @@ function buildLojaTabs(id) {
   document.documentElement.style.setProperty('--loja-border', loja.colorBorder);
   buildDragPanel();
 }
-window.switchLoja = id => {
+window.switchLoja = async id => {
   lojaId = id; funcs = FUNCIONARIOS[id];
   pubM   = new Set(); draftM = new Set();
   sched  = {}; meta  = {};
   buildLojaTabs(id);
-  loadIdx().then(() => loadMonth());
+  await loadFuncsFromDB(id);          // equipe salva da nova loja
+  if (lojaId !== id) return;          // usuário trocou de loja de novo
+  await loadIdx();
+  loadMonth();
 };
 
 // ── Firestore ─────────────────────────────────
@@ -170,36 +252,49 @@ window.saveSchedule = async (pub) => {
     else     { draftM.add(key); pubM.delete(key); }
     renderMonthGrid(); renderSidebar();
     stat.textContent = pub ? '✓ Publicado' : '✓ Salvo';
-    toast(pub ? 'Escala publicada! Funcionários já podem ver.' : 'Rascunho salvo');
+    if (pub) openShare(true);
+    else toast('Rascunho salvo (os funcionários não veem ainda).', 'ok');
     setTimeout(() => stat.textContent='', 3500);
-  } catch(e) { stat.textContent = '✗ Erro'; toast('Erro ao salvar.'); }
+  } catch(e) { stat.textContent = '✕ Erro'; toast('NÃO salvou. Verifique a internet e tente de novo.', 'err'); }
 };
 
 window.publishToggle = () => {
   if (meta.published) { if(confirm('Despublicar? Funcionários deixarão de ver.')) saveSchedule(false); }
-  else saveSchedule(true);
+  else if (confirm(`Publicar a escala de ${ML[vM]} ${vY} (${lojaInfo().nome})?\n\nOs funcionários passarão a ver esta escala no celular. Alterações feitas depois também ficam visíveis na hora.`)) saveSchedule(true);
 };
 
 window.clearSchedule = async () => {
-  if (!confirm(`Apagar todos os dados de ${ML[vM]} ${vY}?`)) return;
+  if (!confirm(`Apagar TODA a escala de ${ML[vM]} ${vY} (${lojaInfo().nome})?\n\nIsso não pode ser desfeito.`)) return;
   const key = mKey(vY,vM);
   try {
     await deleteDoc(doc(db, col(lojaId), key));
     sched={}; meta={}; schedSnap={};
     pubM.delete(key); draftM.delete(key);
     renderMonthGrid(); renderEditor(); renderSidebar(); runCltChecks();
-    toast('Mês limpo');
-  } catch(e) { toast('Erro ao limpar'); }
+    toast('Mês limpo', 'ok');
+  } catch(e) { toast('Não foi possível limpar o mês. Tente de novo.', 'err'); }
 };
 
+function setSaveStatus(txt, cls='') {
+  const el = document.getElementById('save-status');
+  if (el) { el.textContent = txt; el.className = 'save-status ' + cls; }
+  const m = document.getElementById('m-save');
+  if (m) { m.textContent = txt; m.className = 'm-save ' + cls; }
+}
 function autoSave() {
   const key = mKey(vY,vM);
+  setSaveStatus('Salvando…', 'is-saving');
   setDoc(doc(db, col(lojaId), key), {
     days: sched, published: meta.published||false,
     updatedAt: new Date().toISOString(), year: vY, month: vM,
   }).then(() => {
+    setSaveStatus(meta.published ? `✓ Salvo ${hojeHora()} · já visível aos funcionários` : `✓ Rascunho salvo ${hojeHora()}`, 'is-ok');
     if (!meta.published) { draftM.add(key); renderMonthGrid(); renderSidebar(); }
-  }).catch(console.error);
+  }).catch(e => {
+    console.error(e);
+    setSaveStatus('✕ Não salvou', 'is-err');
+    toast('NÃO salvou a última alteração. Verifique a internet e refaça.', 'err');
+  });
 }
 
 // ── Diff ──────────────────────────────────────
@@ -238,10 +333,21 @@ function runCltChecks() {
   funcs.forEach(f => {
     weeks.forEach((wk,wi) => {
       if (wk.length < 5) return;
-      const hasFolga = wk.some(d => (sched[d]?.folgam||[]).includes(f.key));
-      const hasShift = wk.some(d => (sched[d]?.shifts||[]).some(s => s.key===f.key));
-      if (hasShift && !hasFolga)
-        alerts.push({ type:'warn', msg:`${f.label} — sem folga na semana ${wi+1} (dias ${wk[0]}–${wk[wk.length-1]})`, day:wk[0] });
+      const worked   = wk.filter(d => (sched[d]?.shifts||[]).some(s => s.key===f.key)).length;
+      const folgas   = wk.filter(d => (sched[d]?.folgam||[]).includes(f.key)
+                                   || (sched[d]?.ausencias||[]).some(a => a.key===f.key)).length;
+      if (!worked) return;
+      const rotulo = `semana ${wi+1} (dias ${wk[0]}–${wk[wk.length-1]})`;
+      // Semana inteira dentro do 5x2 → exige 2 folgas e máx. 5 dias trabalhados.
+      // Semana de transição (começa antes de 16/12) segue a regra antiga (1 folga).
+      if (is5x2(vY,vM,wk[0]) && wk.length === 7) {
+        if (worked > R5X2_MAX_DIAS)
+          alerts.push({ type:'warn', msg:`${f.label} — ${worked} dias trabalhados na ${rotulo} (5x2: máx. ${R5X2_MAX_DIAS})`, day:wk[0] });
+        else if (folgas < R5X2_FOLGAS)
+          alerts.push({ type:'warn', msg:`${f.label} — ${folgas} folga(s) na ${rotulo} (5x2: ${R5X2_FOLGAS} por semana)`, day:wk[0] });
+      } else if (!folgas) {
+        alerts.push({ type:'warn', msg:`${f.label} — sem folga na ${rotulo}`, day:wk[0] });
+      }
     });
     for (let d=1; d<dim; d++) {
       const st = (sched[d]?.shifts||[]).filter(s=>s.key===f.key);
@@ -377,18 +483,21 @@ function renderSidebar() {
     (d.folgam||[]).forEach(k => { if(cnt[k])     cnt[k].f++;    });
   });
   // Compute total minutes and extras per func
-  const mins = {};
-  funcs.forEach(f => mins[f.key] = 0);
-  Object.values(sched).forEach(d => {
+  const mins = {}, baseTot = {};
+  funcs.forEach(f => { mins[f.key] = 0; baseTot[f.key] = 0; });
+  Object.entries(sched).forEach(([day, d]) => {
     (d.shifts||[]).forEach(s => {
-      if (mins[s.key] !== undefined) mins[s.key] += shiftMinutes(s.time);
+      if (mins[s.key] !== undefined) {
+        mins[s.key]    += shiftMinutes(s.time);
+        baseTot[s.key] += baseMin(vY, vM, +day);   // 8h20 antes de 16/12, 8h depois
+      }
     });
   });
 
   document.getElementById('func-summary').innerHTML = funcs.map(f => {
     const ini = f.label.split(' ').map(w=>w[0]).slice(0,2).join('');
     const totalMin  = mins[f.key] || 0;
-    const extraMin  = Math.max(0, totalMin - cnt[f.key].s * BASE_SHIFT_MINS);
+    const extraMin  = Math.max(0, totalMin - (baseTot[f.key] || 0));
     const extraH    = Math.floor(extraMin / 60);
     const extraM    = extraMin % 60;
     const extraStr  = extraMin > 0
@@ -476,7 +585,7 @@ function renderEditor() {
     cell.addEventListener('drop', e=>onDrop(e,d));
     cell.addEventListener('click', () => {
       if (mobilePendingType) { handleMobileCellTap(d); return; }
-      if (editorMode==='click') openHolModal(d);
+      if (editorMode==='click' || isMobileUI()) openHolModal(d);   // no celular, tocar no dia abre o dia
     });
     let inner = `<div class="cal-cell__num">
       <span class="cal-cell__num-val">${d}${isToday?'&nbsp;<span class="today-dot">HOJE</span>':''}</span>
@@ -490,33 +599,52 @@ function renderEditor() {
       inner += `<div class="hol-tag">🎉 ${data.label||'Feriado'}</div>`;
     }
     // Always render shifts and folgas (even on holiday days)
+    const inSA = k => setorAdmin==='todos' || setorDe(fByKey(k))===setorAdmin;
     (data.shifts||[]).forEach((s,i) => {
+      if (!inSA(s.key)) return;
       const f=fByKey(s.key);
       inner += `<div class="cal-chip${s.isSwap?' cal-chip--swap':''}" style="background:${f.bg};color:${f.text};border-color:${f.border}">
-        <span class="cal-chip__name">${f.label.split(' ')[0]}${s.isSwap?' ⇄':''}</span>
+        <span class="cal-chip__name">${f.label.split(' ')[0]}${s.isSwap?' ⇄':''}</span><span class="cal-chip__ab">${abrev(f)}${s.isSwap?'⇄':''}</span>
         <span class="cal-chip__time">${s.time}</span>
         <button class="cal-chip__del" onclick="event.stopPropagation();removeShift(${d},${i})">✕</button>
       </div>`;
     });
     (data.folgam||[]).forEach((k,i) => {
+      if (!inSA(k)) return;
       const f=fByKey(k);
       inner += `<div class="cal-off">
-        <span>⛱FOLGA: ${f.label.split(' ')[0]}</span>
+        <span class="cal-off__full">⛱FOLGA: ${f.label.split(' ')[0]}</span><span class="cal-off__ab">⛱${abrev(f)}</span>
         <button class="cal-chip__del" onclick="event.stopPropagation();removeFolga(${d},${i})">✕</button>
       </div>`;
     });
     (data.ausencias||[]).forEach((a,i) => {
+      if (!inSA(a.key)) return;
       const f=fByKey(a.key);
       const aus=AUSENCIAS.find(x=>x.key===a.tipo)||{icon:'📋',bg:'#f1f5f9',text:'#475569',border:'#cbd5e1',label:a.tipo};
       inner += `<div class="cal-ausencia" style="background:${aus.bg};color:${aus.text};border-color:${aus.border}">
-        <span>${aus.icon} ${f.label.split(' ')[0]}</span>
+        <span class="cal-off__full">${aus.icon} ${f.label.split(' ')[0]}</span><span class="cal-off__ab">${aus.icon}${abrev(f)}</span>
         <button class="cal-chip__del" onclick="event.stopPropagation();removeAusencia(${d},${i})">✕</button>
       </div>`;
     });
     inner += `<div class="drop-hint">Soltar aqui</div>`;
     cell.innerHTML=inner; g.appendChild(cell);
   }
+  renderSetorBar();
 }
+
+// ── Filtro de setor (admin) ───────────────────
+function renderSetorBar() {
+  const bar = document.getElementById('setor-bar'); if (!bar) return;
+  const setores = setoresDaEquipe();
+  if (setorAdmin!=='todos' && !setores.includes(setorAdmin)) setorAdmin = 'todos';
+  if (setores.length < 2) { bar.innerHTML = ''; bar.style.display='none'; return; }
+  bar.style.display = 'flex';
+  const cont = n => funcs.filter(f=>setorDe(f)===n).length;
+  bar.innerHTML = `<span class="setor-bar__lbl">Setor</span>
+    <button class="setor-pill ${setorAdmin==='todos'?'setor-pill--on':''}" onclick="setSetorAdmin('todos')">Todos <small>${funcs.length}</small></button>` +
+    setores.map(n => `<button class="setor-pill ${setorAdmin===n?'setor-pill--on':''}" onclick="setSetorAdmin(${JSON.stringify(n).replace(/"/g,'&quot;')})">${setorIcone(n)} ${n} <small>${cont(n)}</small></button>`).join('');
+}
+window.setSetorAdmin = v => { setorAdmin = v; buildDragPanel(); renderEditor(); };
 
 // ── Drag panel ────────────────────────────────
 function isTouchDevice() { return ('ontouchstart' in window) || navigator.maxTouchPoints > 0; }
@@ -533,7 +661,15 @@ function buildDragPanel() {
       title="${a.label}">
       <span>${a.icon}</span><span>${a.label}</span>
     </div>`).join('');}
-  funcs.forEach(f => {
+  const multi = setorAdmin==='todos' && setoresDaEquipe().length > 1;
+  const lista = multi ? [...funcs].sort((a,b)=>setorDe(a).localeCompare(setorDe(b),'pt')) : funcsVis();
+  if (!lista.length) fc.innerHTML = '<div class="empty-hint">Nenhum funcionário ainda.<br>Toque em <b>Equipe</b> para adicionar.</div>';
+  let lastSet = null;
+  lista.forEach(f => {
+    if (multi && setorDe(f) !== lastSet) {
+      lastSet = setorDe(f);
+      const h = document.createElement('div'); h.className='func-group'; h.innerHTML = `${setorIcone(lastSet)} `; h.append(lastSet); fc.appendChild(h);
+    }
     const el=document.createElement('div'); el.className='func-drag'; el.draggable=true;
     el.style.cssText=`background:${f.bg};color:${f.text};border:1.5px solid ${f.border}`;
     el.innerHTML=`<div class="func-drag__dot" style="background:${f.text}60"></div><span style="flex:1">${f.label}</span><span class="func-drag__handle">⠿</span>`;
@@ -617,7 +753,7 @@ function showAusenciaSel(day,ausKey,e) {
   if(!aus) return;
   pendingDrop={day,funcKey:null}; const pop=document.getElementById('turno-popup');
   document.getElementById('popup-who').innerHTML=`<span style="font-size:.875rem;font-weight:700">${aus.icon} ${aus.label} — Dia ${day} — Para quem?</span>`;
-  document.getElementById('popup-grid').innerHTML=funcs.map(f=>`
+  document.getElementById('popup-grid').innerHTML=funcsVis().map(f=>`
     <button class="turno-popup__btn" onclick="confirmAusencia(${day},'${f.key}','${ausKey}')"
       style="background:${f.bg};color:${f.text};border-color:${f.border}">
       <span class="turno-popup__btn-l">${f.label.split(' ')[0]}</span>
@@ -639,7 +775,7 @@ window.confirmAusencia=(day,funcKey,ausKey)=>{
 };
 
 function showFolgaSel(day,e) {
-  const existing=(sched[day]?.folgam)||[], avail=funcs.filter(f=>!existing.includes(f.key));
+  const existing=(sched[day]?.folgam)||[], avail=funcsVis().filter(f=>!existing.includes(f.key));
   if(!avail.length){toast('Todos já têm folga neste dia');return;}
   pendingDrop={day,funcKey:null}; const pop=document.getElementById('turno-popup');
   document.getElementById('popup-who').innerHTML=`<span style="font-size:.8125rem;font-weight:600">Folga para quem? — Dia ${day}</span>`;
@@ -657,7 +793,7 @@ window.confirmFolga=(day,funcKey)=>{
 function showFuncSelForTurno(day,turno,e) {
   pendingDrop={day,funcKey:null,turno}; const pop=document.getElementById('turno-popup');
   document.getElementById('popup-who').innerHTML=`<span style="font-size:.8125rem;font-weight:600">${turno.label} <span style="font-family:var(--font-mono);font-size:.6875rem;color:var(--text-muted)">${turno.value}</span> → Dia ${day}</span>`;
-  document.getElementById('popup-grid').innerHTML=funcs.map(f=>`<button class="turno-popup__btn" onclick="confirmFuncForTurno('${f.key}')" style="background:${f.bg};color:${f.text};border-color:${f.border}"><span class="turno-popup__btn-label">${f.label}</span></button>`).join('');
+  document.getElementById('popup-grid').innerHTML=funcsVis().map(f=>`<button class="turno-popup__btn" onclick="confirmFuncForTurno('${f.key}')" style="background:${f.bg};color:${f.text};border-color:${f.border}"><span class="turno-popup__btn-label">${f.label}</span></button>`).join('');
   document.querySelector('.turno-popup__custom').style.display='none';
   const {left:sl,top:st}=positionPopup(e.clientX,e.clientY,248,180);
   pop.style.left=sl+'px'; pop.style.top=st+'px'; pop.style.display='block';
@@ -673,8 +809,8 @@ window.confirmFuncForTurno=funcKey=>{
 // ── Mode ──────────────────────────────────────
 window.setMode = mode => {
   editorMode=mode;
-  document.getElementById('mode-drag').classList.toggle('mode-btn--active',mode==='drag');
-  document.getElementById('mode-click').classList.toggle('mode-btn--active',mode==='click');
+  document.getElementById('mode-drag').classList.toggle('mode-sw__btn--on',mode==='drag');
+  document.getElementById('mode-click').classList.toggle('mode-sw__btn--on',mode==='click');
   document.getElementById('drag-panel').style.display=mode==='drag'?'flex':'none';
   renderEditor();
 };
@@ -965,7 +1101,8 @@ const FUNC_COLORS = [
 let funcEditList = []; // working copy
 let selectedColor = 0;
 
-window.openFuncManager = () => {
+window.openFuncManager = async () => {
+  if (!funcsLoaded[lojaId]) await loadFuncsFromDB(lojaId);
   // Clone current funcs
   funcEditList = JSON.parse(JSON.stringify(funcs));
   selectedColor = 0;
@@ -975,18 +1112,60 @@ window.openFuncManager = () => {
 
   renderFuncList();
   renderColorPicker();
+  renderNewSetorSelect();
 
   // Clear add form
   document.getElementById('fnew-name').value = '';
   document.getElementById('fnew-key').value  = '';
+  const _n = document.getElementById('fnew-setor-novo'); if (_n) { _n.value=''; _n.style.display='none'; }
 
   document.getElementById('func-modal').style.display = 'flex';
+};
+
+// opções de setor: padrão + os já usados na equipe em edição
+function setorOptions(sel) {
+  const usados = funcEditList.map(setorDe);
+  const lista  = [...new Set([...SETORES_PADRAO, ...usados, ...(sel ? [sel] : [])])]
+                   .filter(n => n !== SETOR_SEM || usados.includes(SETOR_SEM) || sel === SETOR_SEM);
+  return lista.map(n => `<option value="${n.replace(/"/g,'&quot;')}" ${n===sel?'selected':''}>${n}</option>`).join('')
+       + '<option value="__novo__">➕ Novo setor…</option>';
+}
+function renderNewSetorSelect(forcar) {
+  const el = document.getElementById('fnew-setor');
+  const box = document.getElementById('fnew-setor-chips');
+  if (!el || !box) return;
+  let sel = forcar || el.value;
+  const usados = funcEditList.map(setorDe);
+  const lista = [...new Set([...SETORES_PADRAO, ...usados, ...(sel && sel !== '__novo__' ? [sel] : [])])]
+    .filter(n => n !== SETOR_SEM || usados.includes(SETOR_SEM));
+  if (!sel) sel = lista[0] || SETORES_PADRAO[0];
+  el.value = sel;
+  const esc = t => String(t).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+  box.innerHTML = lista.map(n => `<button type="button" role="radio" aria-checked="${n===sel}" class="setor-chip${n===sel?' on':''}" data-v="${esc(n)}">${setorIcone(n)} ${esc(n)}</button>`).join('')
+    + `<button type="button" role="radio" aria-checked="${sel==='__novo__'}" class="setor-chip setor-chip--novo${sel==='__novo__'?' on':''}" data-v="__novo__">＋ Novo setor</button>`;
+  box.querySelectorAll('.setor-chip').forEach(btn => btn.onclick = () => {
+    el.value = btn.dataset.v; renderNewSetorSelect(); onNewSetorChange(el);
+  });
+}
+function perguntarNovoSetor() {
+  const n = (prompt('Nome do novo setor (ex: Açougue, Padaria, Caixa):') || '').trim().slice(0, 24);
+  return n ? n.charAt(0).toUpperCase() + n.slice(1) : '';
+}
+window.setFuncSetor = (i, v) => {
+  if (v === '__novo__') { v = perguntarNovoSetor(); if (!v) { renderFuncList(); return; } }
+  funcEditList[i].setor = v;
+  renderFuncList(); renderNewSetorSelect();
+};
+window.onNewSetorChange = el => {
+  const inp = document.getElementById('fnew-setor-novo');
+  const novo = el.value === '__novo__';
+  if (inp) { inp.style.display = novo ? 'block' : 'none'; if (novo) inp.focus(); }
 };
 
 function renderFuncList() {
   const el = document.getElementById('func-list');
   if (!funcEditList.length) {
-    el.innerHTML = '<p style="font-size:.8125rem;color:var(--faint);font-style:italic;padding:4px 0">Nenhum funcionário nesta loja.</p>';
+    el.innerHTML = '<p class="empty-hint">Nenhum funcionário nesta loja ainda. Use o formulário abaixo para adicionar o primeiro.</p>';
     return;
   }
   el.innerHTML = funcEditList.map((f, i) => `
@@ -994,9 +1173,12 @@ function renderFuncList() {
       <div class="fmi-swatch" style="background:${f.bg};color:${f.text};border-color:${f.border}">
         ${f.label.split(' ').map(w=>w[0]).slice(0,2).join('')}
       </div>
-      <span class="fmi-name">${f.label}</span>
-      <button class="fmi-del" onclick="removeFuncLocal(${i})" title="Remover">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+      <div class="fmi-body">
+        <span class="fmi-name">${f.label}</span>
+        <select class="fmi-setor" onchange="setFuncSetor(${i}, this.value)" aria-label="Setor de ${f.label}">${setorOptions(setorDe(f))}</select>
+      </div>
+      <button class="fmi-del" onclick="removeFuncLocal(${i})" title="Remover ${f.label}" aria-label="Remover ${f.label}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
           <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/>
         </svg>
       </button>
@@ -1016,8 +1198,14 @@ function renderColorPicker() {
 window.selectColor = i => { selectedColor = i; renderColorPicker(); };
 
 window.removeFuncLocal = i => {
+  const f = funcEditList[i];
+  const usos = Object.values(sched).filter(d =>
+    (d.shifts||[]).some(s=>s.key===f.key) || (d.folgam||[]).includes(f.key)).length;
+  if (usos && !confirm(`${f.label} tem ${usos} dia(s) na escala deste mês. ` +
+      `Remover mesmo assim? Os dias dele ficarão sem nome até serem ajustados.`)) return;
   funcEditList.splice(i, 1);
   renderFuncList();
+  toast(`${f.label} removido — toque em “Salvar equipe” para confirmar`);
 };
 
 // Auto-generate key from name
@@ -1032,22 +1220,41 @@ document.addEventListener('input', e => {
 });
 
 window.addFuncLocal = () => {
-  const name = document.getElementById('fnew-name').value.trim();
-  const key  = document.getElementById('fnew-key').value.trim().toLowerCase();
+  const name = document.getElementById('fnew-name').value.trim().replace(/\s+/g,' ');
+  let   key  = document.getElementById('fnew-key').value.trim().toLowerCase();
+  const selS = document.getElementById('fnew-setor');
+  let setor  = selS ? selS.value : SETORES_PADRAO[0];
 
-  if (!name) { toast('Digite o nome do funcionário'); return; }
-  if (!key)  { toast('Digite a chave interna'); return; }
-  if (funcEditList.some(f => f.key === key)) { toast('Esta chave já existe'); return; }
+  if (!name) { toast('Digite o nome do funcionário', 'warn'); document.getElementById('fnew-name').focus(); return; }
+  if (setor === '__novo__') {
+    const inp = document.getElementById('fnew-setor-novo');
+    const n = ((inp && inp.value) || '').trim().slice(0, 24);
+    if (!n) { toast('Digite o nome do novo setor', 'warn'); if (inp) inp.focus(); return; }
+    setor = n.charAt(0).toUpperCase() + n.slice(1);
+  }
+  // chave interna automática e única (o usuário não precisa se preocupar com isso)
+  if (!key) key = 'f' + Date.now().toString(36);
+  const base = key; let n = 2;
+  while (funcEditList.some(f => f.key === key)) key = base + n++;
+  if (funcEditList.some(f => f.label.toLowerCase() === name.toLowerCase()) &&
+      !confirm(`Já existe um funcionário chamado “${name}” nesta loja. Adicionar mesmo assim?`)) return;
 
   const col = FUNC_COLORS[selectedColor];
-  funcEditList.push({ key, label: name, bg: col.bg, text: col.text, border: col.border });
+  funcEditList.push({ key, label: name, setor, bg: col.bg, text: col.text, border: col.border });
   document.getElementById('fnew-name').value = '';
   document.getElementById('fnew-key').value  = '';
+  const inpN = document.getElementById('fnew-setor-novo'); if (inpN) { inpN.value=''; inpN.style.display='none'; }
   renderFuncList();
-  toast(`${name} adicionado`);
+  renderNewSetorSelect(setor);
+  // sugere a próxima cor livre para o próximo cadastro
+  selectedColor = (selectedColor + 1) % FUNC_COLORS.length; renderColorPicker();
+  toast(`${name} adicionado em ${setor}. Toque em “Salvar equipe” para confirmar.`, 'ok');
+  const lst = document.getElementById('func-list'); if (lst) lst.scrollTop = lst.scrollHeight;
 };
 
 window.saveFuncs = async () => {
+  funcEditList.forEach(f => { if (!f.setor) f.setor = SETOR_SEM; });
+  delete funcEditList.__extra;
   // Save to Firestore under config collection
   const key = `config_${lojaId}`;
   try {
@@ -1058,27 +1265,36 @@ window.saveFuncs = async () => {
     });
     // Update local state
     FUNCIONARIOS[lojaId] = funcEditList;
-    funcs = funcEditList;
+    funcs = FUNCIONARIOS[lojaId];
+    funcsLoaded[lojaId] = true;
     buildDragPanel();
-    renderSidebar();
+    renderEditor(); renderSidebar(); runCltChecks();
     closeFuncModal();
-    toast('✓ Equipe salva com sucesso');
+    toast('Equipe salva!', 'ok');
   } catch(e) {
     console.error(e);
-    toast('Erro ao salvar. Verifique as regras do Firestore.');
+    toast('NÃO foi possível salvar a equipe. Verifique a internet e se você está logado.', 'err');
   }
 };
 
-// Load funcs from Firestore on startup (overrides config file if saved)
-async function loadFuncsFromDB() {
+// Carrega equipe do Firestore. Guarda contra resposta atrasada de outra loja
+// (race condition que fazia o funcionário "sumir" depois de salvo).
+const funcsLoaded = {};
+async function loadFuncsFromDB(id = lojaId) {
   try {
-    const snap = await getDoc(doc(db, 'configuracoes', `config_${lojaId}`));
-    if (snap.exists() && snap.data().funcionarios?.length) {
-      FUNCIONARIOS[lojaId] = snap.data().funcionarios;
-      funcs = snap.data().funcionarios;
-      buildDragPanel();
+    const snap = await getDoc(doc(db, 'configuracoes', `config_${id}`));
+    if (snap.exists() && Array.isArray(snap.data().funcionarios)) {
+      FUNCIONARIOS[id] = snap.data().funcionarios;
+      if (id === lojaId) {
+        funcs = FUNCIONARIOS[id];
+        buildDragPanel();
+      }
     }
-  } catch(e) { /* use defaults */ }
+    funcsLoaded[id] = true;
+  } catch(e) {
+    console.error('loadFuncsFromDB', e);
+    toast('Não foi possível carregar a equipe salva. Verifique a conexão.', 'err');
+  }
 }
 
 window.closeFuncModal  = () => document.getElementById('func-modal').style.display='none';
@@ -1245,17 +1461,27 @@ window.saveTurnosAndClose = async () => {
 let mobilePendingType = null;
 let mobilePendingData = null;
 
+function setPending(txt) {
+  const b = document.getElementById('m-pending'); if (!b) return;
+  if (txt) { b.querySelector('.m-pending__txt').textContent = txt; b.hidden = false; document.body.classList.add('has-pending'); }
+  else     { b.hidden = true; document.body.classList.remove('has-pending'); }
+}
+window.cancelPending = () => {
+  mobilePendingType = null; mobilePendingData = null;
+  highlightCells(false); setPending('');
+};
+
 window.mobileSelectFunc = funcKey => {
   mobilePendingType = 'func';
   mobilePendingData = { key: funcKey };
-  toast(`${fByKey(funcKey).label.split(' ')[0]} selecionado — toque num dia`);
+  setPending(`Passo 2 de 2 · ${fByKey(funcKey).label.split(' ')[0]} escolhido(a). Toque no DIA do calendário.`);
   highlightCells(true);
 };
 
 window.mobileSelectTurno = turno => {
   mobilePendingType = 'turno';
   mobilePendingData = turno;
-  toast(`${turno.label} selecionado — toque num dia`);
+  setPending(`Passo 2 de 2 · Turno ${turno.label} (${turno.value}) escolhido. Toque no DIA do calendário.`);
   highlightCells(true);
 };
 
@@ -1263,26 +1489,46 @@ window.mobileAusencia = key => {
   mobilePendingType = 'ausencia';
   mobilePendingData = { key };
   const aus = AUSENCIAS.find(a=>a.key===key);
-  toast(`${aus?.icon} ${aus?.label} — toque num dia`);
+  setPending(`Passo 2 de 2 · ${aus?.icon} ${aus?.label} escolhido. Toque no DIA do calendário.`);
+  highlightCells(true);
+};
+
+// Folga: antes só funcionava arrastando — agora também por toque
+window.mobileFolga = () => {
+  mobilePendingType = 'folga';
+  mobilePendingData = {};
+  setPending('Passo 2 de 2 · Folga escolhida. Toque no DIA do calendário.');
   highlightCells(true);
 };
 
 function highlightCells(on) {
-  document.querySelectorAll('.cal-cell:not(.cal-cell--empty)').forEach(el => {
-    el.style.outline = on ? '2px dashed var(--loja-color)' : '';
-  });
+  document.querySelectorAll('.cal-cell:not(.cal-cell--empty)').forEach(el => el.classList.toggle('cal-cell--pick', on));
 }
 
 function handleMobileCellTap(day) {
   if (!mobilePendingType) return;
-  highlightCells(false);
+  highlightCells(false); setPending('');
   const e = { clientX: window.innerWidth/2, clientY: window.innerHeight/2 };
+  if (!sched[day]) sched[day] = { shifts:[], folgam:[] };
   if (mobilePendingType === 'func')    { showTurnoPopup(day, mobilePendingData.key, e.clientX, e.clientY); }
   else if (mobilePendingType === 'turno')  { showFuncSelForTurno(day, mobilePendingData, e); }
   else if (mobilePendingType === 'ausencia') { showAusenciaSel(day, mobilePendingData.key, e); }
+  else if (mobilePendingType === 'folga')    { showFolgaSel(day, e); }
   mobilePendingType = null;
   mobilePendingData = null;
 }
+
+// Navegação de mês por setas (usada na barra do celular)
+window.shiftMonth = dir => {
+  vM += dir;
+  if (vM < 0)  { vM = 11; vY--; }
+  if (vM > 11) { vM = 0;  vY++; }
+  document.getElementById('year-label').textContent = vY;
+  renderMonthGrid(); loadMonth();
+};
+
+// Copiar dia a partir do modal do dia (no celular os botões da célula ficam ocultos)
+window.copyFromHolModal = () => { const d = holEditDay; closeHolModal(); if (d) openCopyDayModal(d); };
 
 // ── Boot ──────────────────────────────────────
 document.getElementById('year-label').textContent=vY;

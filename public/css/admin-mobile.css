@@ -223,3 +223,9 @@
 .setor-pill .ic { display: block; flex: 0 0 auto; margin: 0; }
 .func-group { display: flex; align-items: center; gap: 4px; }
 .func-group .ic { display: block; margin: 0; }
+/* escolha de setor por botões */
+.setor-chips{display:flex;flex-wrap:wrap;gap:8px}
+.setor-chip{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border-radius:999px;border:1.5px solid var(--border,#e2e8f0);background:#fff;color:#0f172a;font:inherit;font-size:.875rem;font-weight:700;cursor:pointer}
+.setor-chip .ic{display:block}
+.setor-chip.on{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+.setor-chip--novo{border-style:dashed}

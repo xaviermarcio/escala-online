@@ -15,10 +15,10 @@
   <link rel="icon" type="image/svg+xml" href="assets/icon-192.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="css/main.css">
-  <link rel="stylesheet" href="css/admin.css">
-  <link rel="stylesheet" href="css/admin-mobile.css">
-  <link rel="stylesheet" href="css/lgpd.css">
+  <link rel="stylesheet" href="css/main.css?v=20261214">
+  <link rel="stylesheet" href="css/admin.css?v=20261214">
+  <link rel="stylesheet" href="css/admin-mobile.css?v=20261214">
+  <link rel="stylesheet" href="css/lgpd.css?v=20261214">
 </head>
 <body class="is-admin">
 
@@ -89,7 +89,7 @@
           </svg>
         </div>
         <span class="ah-name">La Rose</span>
-        <span class="ah-role">Admin</span>
+        <span class="ah-role">Admin</span><span class="ah-role" title="Versão do sistema" style="background:#16a34a;color:#fff;margin-left:4px">5×2 · v14/12</span>
       </div>
       <div class="ah-actions">
         <div class="loja-tabs" id="loja-tabs"></div>
@@ -442,7 +442,9 @@
       </div>
       <div class="field" style="margin-bottom:.75rem">
         <label for="fnew-setor">Setor</label>
-        <select class="input" id="fnew-setor" onchange="onNewSetorChange(this)" style="cursor:pointer"></select>
+        <input type="hidden" id="fnew-setor" value="">
+        <div id="fnew-setor-chips" class="setor-chips" role="radiogroup" aria-label="Setor"></div>
+        <input class="input" id="fnew-setor-novo" type="text" maxlength="24" placeholder="Nome do novo setor (ex: Padaria)" style="display:none;margin-top:.4rem">
       </div>
       <input type="hidden" id="fnew-key">
       <div class="field" style="margin-bottom:1rem">
@@ -548,9 +550,9 @@
   <button type="button" class="btn btn--primary m-ok" onclick="mClose()">Entendi</button>
 </template>
 
-<script type="module" src="js/admin.js"></script>
-<script type="module" src="js/admin-ui.js"></script>
-<script src="js/lgpd.js" defer></script>
+<script type="module" src="js/admin.js?v=20261214"></script>
+<script type="module" src="js/admin-ui.js?v=20261214"></script>
+<script src="js/lgpd.js?v=20261214" defer></script>
 
 <!-- Copy day modal -->
 <div class="overlay" id="copy-day-modal" style="display:none" onclick="if(event.target===this)closeCopyDayModal()">

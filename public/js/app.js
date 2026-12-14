@@ -4,6 +4,7 @@
 import { initializeApp }        from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
 import { getFirestore, doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { FIREBASE_CONFIG, LOJAS, FUNCIONARIOS, AUSENCIAS } from './firebase-config.js';
+import { setorDe, setorIcone } from './setores.js';
 
 const app = initializeApp(FIREBASE_CONFIG);
 const db  = getFirestore(app);
@@ -18,7 +19,16 @@ let lojaId   = null;
 let lojaData = null;
 let funcs    = [];
 let filter   = 'todos';
+let setor    = 'todos';          // setor escolhido pelo colaborador
 let cache    = {};
+
+// Preferências (loja/setor lembrados) só são gravadas se o colaborador permitiu (LGPD)
+const prefOk  = () => !window.lgpdAllows || window.lgpdAllows('pref');
+const prefSet = (k, v) => { try { if (prefOk()) localStorage.setItem(k, v); } catch(e) {} };
+const prefGet = k => { try { return prefOk() ? localStorage.getItem(k) : null; } catch(e) { return null; } };
+window.addEventListener('lgpd:change', () => {          // acabou de aceitar → grava a escolha atual
+  if (lojaId) { prefSet('lr_loja', lojaId); prefSet('lr_setor_'+lojaId, setor); }
+});
 
 // ── Helpers ────────────────────────────────
 const mKey  = (y,m) => `${y}-${String(m+1).padStart(2,'0')}`;
@@ -43,14 +53,17 @@ window.selectStore = async id => {
   lojaId   = id;
   funcs    = FUNCIONARIOS[id] || []; // fallback to static config
   filter   = 'todos';
+  setor    = 'todos';
   cache    = {};
-  localStorage.setItem('lr_loja', id);
+  prefSet('lr_loja', id);
   applyTheme();
   document.getElementById('store-screen').style.display = 'none';
   document.getElementById('app-screen').style.display   = 'block';
   document.getElementById('hdr-store').textContent = lojaData.nome;
   // Load custom funcs from Firestore (added via admin)
   await loadFuncsForLoja(id);
+  const salvo = prefGet('lr_setor_'+id);
+  if (salvo && funcs.some(f => setorDe(f) === salvo)) setor = salvo;   // lembra o setor deste aparelho
   render();
 };
 
@@ -67,6 +80,7 @@ async function loadFuncsForLoja(id) {
 window.backToStores = () => {
   // Reset state so next loja starts fresh
   filter   = 'todos';
+  setor    = 'todos';
   cache    = {};
   funcs    = [];
   lojaId   = null;
@@ -139,11 +153,18 @@ async function render() {
     if (isF && fo.length) offDays.push(d);
   }
 
-  const visFuncs = funcs.filter(f =>
+  const allVis = funcs.filter(f =>
     Object.values(days).some(d =>
       (d.shifts||[]).some(s=>s.key===f.key) || (d.folgam||[]).includes(f.key)
     )
   );
+  // Setores presentes na escala; se o setor salvo não existe mais, volta para "todos"
+  const setores = [...new Set(allVis.map(setorDe))].sort((a,b)=>a.localeCompare(b,'pt'));
+  if (setor !== 'todos' && !setores.includes(setor)) setor = 'todos';
+  // Sem opção "Todos": o colaborador sempre vê um setor (o primeiro, se ainda não escolheu)
+  if (setores.length > 1 && setor === 'todos') setor = setores[0];
+  const inSetor = k => setor === 'todos' || setorDe(funcs.find(f=>f.key===k)) === setor;
+  const visFuncs = allVis.filter(f => setor === 'todos' || setorDe(f) === setor);
 
   let h = '';
 
@@ -166,6 +187,17 @@ async function render() {
       <div class="stat__value">${feriados}</div>
     </div>
   </div>`;
+
+  // Setor: o colaborador escolhe o setor dele e só vê aquela escala
+  if (setores.length > 1) {
+    const cnt = n => allVis.filter(f => setorDe(f) === n).length;
+    h += `<div class="setor-bar" role="group" aria-label="Escolha seu setor">
+      <span class="setor-bar__lbl">Meu setor</span>
+      <div class="setor-pills">
+        ${setores.map(n=>`<button class="setor-pill ${setor===n?'setor-pill--on':''}" onclick="setSetor(${JSON.stringify(n).replace(/"/g,'&quot;')})">${setorIcone(n)} ${n} <small>${cnt(n)}</small></button>`).join('')}
+      </div>
+    </div>`;
+  }
 
   // Filter pills
   h += `<div class="filter-bar">
@@ -277,18 +309,18 @@ async function render() {
         </div>`;
       });
     } else {
-      (dd.shifts||[]).forEach(s=>{
+      (dd.shifts||[]).filter(s=>inSetor(s.key)).forEach(s=>{
         const f=fByKey(s.key);
         h+=`<div class="chip" style="background:${f.bg};color:${f.text};border-color:${f.border}">
           <span class="chip__n">${capFirst(f.label.split(' ')[0])}</span>
           <span class="chip__t">${s.time}</span>
         </div>`;
       });
-      (dd.folgam||[]).forEach(k=>{
+      (dd.folgam||[]).filter(inSetor).forEach(k=>{
         const f=fByKey(k);
         h+=`<div class="off-badge" style="background:var(--green);border-color:var(--green)">⛱ FOLGA: ${capFirst(f.label.split(' ')[0])}</div>`;
       });
-      (dd.ausencias||[]).filter(a=>!isF||a.key===filter).forEach(a=>{
+      (dd.ausencias||[]).filter(a=>(!isF||a.key===filter) && inSetor(a.key)).forEach(a=>{
         const f=fByKey(a.key);
         const aus=AUSENCIAS.find(x=>x.key===a.tipo)||{icon:'📋',bg:'#f1f5f9',text:'#475569',border:'#e2e8f0',label:a.tipo};
         h+=`<div class="ausencia-badge" style="background:${aus.bg};color:${aus.text};border-color:${aus.border}">${aus.icon} ${capFirst(f.label.split(' ')[0])}</div>`;
@@ -319,6 +351,11 @@ async function render() {
 
 // ── Controls ────────────────────────────────
 window.setFilter = key => { filter=key; cache={}; render(); };
+window.setSetor  = v => {
+  setor = v; filter = 'todos';
+  prefSet('lr_setor_'+lojaId, v);
+  render();
+};
 
 window.exportPDF = () => {
   // Ensure print header has store + month info
@@ -373,5 +410,15 @@ function setupDayTap() {
 // ── Boot ────────────────────────────────────
 setupDayTap();
 buildSelector();
+// Link direto da loja (ex.: index.html?loja=loja2) — pula a tela de escolher loja
+{
+  const q = new URLSearchParams(location.search).get('loja');
+  if (LOJAS.some(l => l.id === q)) selectStore(q);
+}
 // Always start at store selector — user must choose each visit
 
+
+// Service worker (abre mais rápido e permite instalar na tela inicial)
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
