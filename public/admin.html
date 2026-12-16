@@ -221,8 +221,13 @@
           <button class="mode-sw__btn" id="mode-click" onclick="setMode('click')">👆 Clicar</button>
         </div>
       </div>
+      <div class="mw-tabs" id="mw-tabs" role="tablist" aria-label="Como montar a escala">
+        <button type="button" role="tab" class="mw-tab" data-m="semana" onclick="setMWModo('semana')">▦ Por semana <small>(mais fácil)</small></button>
+        <button type="button" role="tab" class="mw-tab" data-m="mes" onclick="setMWModo('mes')">📅 Mês inteiro</button>
+      </div>
       <div class="setor-bar" id="setor-bar" style="display:none"></div>
       <div id="fer-banner"></div>
+      <div class="mw" id="mw"></div>
       <div class="cal-grid" id="cal-grid"></div>
     </section>
 
@@ -543,8 +548,20 @@
   </div>
 </template>
 
+<template id="tpl-bemvindo">
+  <div class="bv">
+    <p class="bv-p">Para montar a escala no celular são só <b>3 passos</b>:</p>
+    <div class="bv-s"><span>1</span><div><b>Toque na célula</b> da pessoa no dia<small>É o quadradinho com <b>+</b>, na linha do nome.</small></div></div>
+    <div class="bv-s"><span>2</span><div><b>Escolha</b> turno, folga ou ausência<small>Aparece uma lista com botões grandes. Dá para digitar outro horário também.</small></div></div>
+    <div class="bv-s"><span>3</span><div><b>Publique</b> quando terminar<small>Tudo salva sozinho. Só depois de <b>Publicar</b> os funcionários veem.</small></div></div>
+    <button type="button" class="btn btn--success m-ok" data-act="mClose">Entendi, vamos começar</button>
+    <button type="button" class="bv-link" data-act="mOpen('ajuda')">Ver guia completo</button>
+  </div>
+</template>
+
 <template id="tpl-ajuda">
   <ol class="m-steps">
+    <li><b>Montar por semana (mais fácil no celular):</b> na tela <i>Escala</i>, cada linha é uma pessoa e cada coluna um dia. <b>Toque na célula</b> (o +), escolha o turno, a folga ou a ausência. Use ‹ › para trocar de semana e a aba <i>Mês inteiro</i> se preferir o calendário.</li>
     <li><b>Escolha o mês</b> nas setas ‹ › no topo da tela e a loja nas abas coloridas.</li>
     <li><b>Passo 1 — escolha o que colocar:</b> na faixa de baixo, toque em <i>quem vai trabalhar</i>, em um <i>turno</i>, em <i>Folga</i> ou em uma <i>ausência</i> (atestado, férias…).</li>
     <li><b>Passo 2 — toque no dia</b> do calendário. Se escolheu uma pessoa, aparece a lista de horários; se escolheu um turno, aparece a lista de pessoas.</li>

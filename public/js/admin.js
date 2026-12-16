@@ -202,7 +202,7 @@ function buildLojaTabs(id) {
     `<button class="loja-tab ${l.id===id?'loja-tab--active':''}" onclick="switchLoja('${l.id}')">${l.nome}</button>`
   ).join('');
   lojaId = id; funcs = FUNCIONARIOS[id];
-  document.getElementById('loja-tabs').style.display = LOJAS.length < 2 ? 'none' : '';   // uma loja só: sem abas
+  document.body.classList.toggle('one-loja', LOJAS.length < 2);   // uma loja só: o nome vira só um rótulo, sem botão
   const loja = lojaInfo();
   const hdr  = document.getElementById('admin-header');
   hdr.style.background = loja.colorDark;
@@ -370,6 +370,8 @@ function avisarTurno(day, key, time) {
 // marcas visuais nos chips (preenchidas por runCltChecks)
 let marcas = {};
 function aplicarMarcas() {
+  document.querySelectorAll('.mw-c--warn,.mw-c--err').forEach(el => { el.classList.remove('mw-c--warn','mw-c--err'); el.removeAttribute('title'); });
+  Object.entries(marcas).forEach(([k, lista]) => { const [d, key] = k.split('|'); const td = document.querySelector(`.mw-c[data-d="${d}"][data-k="${key}"]`); if (td) { td.classList.add(lista.some(x => x.type==='err') ? 'mw-c--err' : 'mw-c--warn'); td.title = lista.map(x => x.msg).join('\n'); } });
   document.querySelectorAll('.cal-chip--warn,.cal-chip--err').forEach(el => { el.classList.remove('cal-chip--warn','cal-chip--err'); el.removeAttribute('title'); el.querySelector('.cal-chip__flag')?.remove(); });
   Object.entries(marcas).forEach(([k, lista]) => {
     const [d, key] = k.split('|');
@@ -394,6 +396,130 @@ function ligarCampoHorario(inputId, prevId, getBase) {
   inp.__atualiza = atualiza;
 }
 const baseHoje = () => baseMin(vY, vM, 20);
+
+// ═══ CELULAR: editor por SEMANA (pessoa × dia) ═══════════════════════
+// Um toque na célula (ex.: Amanda · quarta) abre a folha com TUDO que dá para colocar ali.
+// O calendário do mês continua disponível na aba "Mês".
+let mwModo = 'semana';
+try { mwModo = localStorage.getItem('lr_mw') || 'semana'; } catch (e) {}
+let mwSem = null;
+const mwOn = () => isMobileUI() && mwModo === 'semana';
+const DOW3 = ['DOM','SEG','TER','QUA','QUI','SEX','SÁB'];
+const mwEsc = t => String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+const hhm = t => { const [h, m] = t.split(':'); return m === '00' ? `${+h}h` : `${+h}:${m}`; };
+const parte = time => { const p = String(time).split(/[–-]/).map(x => x.trim()); return p.length === 2 && /^\d{1,2}:\d{2}$/.test(p[0]) && /^\d{1,2}:\d{2}$/.test(p[1]) ? [hhm(p[0]), hhm(p[1])] : null; };
+
+function syncMWClass() {
+  document.body.classList.toggle('mw-semana', mwOn());
+  document.querySelectorAll('.mw-tab').forEach(b => b.classList.toggle('mw-tab--on', b.dataset.m === mwModo));
+}
+window.setMWModo = m => {
+  mwModo = m; try { localStorage.setItem('lr_mw', m); } catch (e) {}
+  syncMWClass(); renderMW(); if (m === 'mes') renderEditor();
+};
+window.mwGo = i => { mwSem = i; renderMW(); };
+
+function renderMW() {
+  syncMWClass();
+  const box = document.getElementById('mw'); if (!box) return;
+  if (!mwOn()) { box.innerHTML = ''; return; }
+  const dim = new Date(vY, vM + 1, 0).getDate(), fw = new Date(vY, vM, 1).getDay(), total = Math.ceil((fw + dim) / 7);
+  const hoje = new Date(), cur = hoje.getFullYear() === vY && hoje.getMonth() === vM;
+  if (mwSem === null || mwSem >= total) mwSem = cur ? Math.floor((fw + hoje.getDate() - 1) / 7) : 0;
+  mwSem = Math.max(0, mwSem);
+  const ini = mwSem * 7 - fw + 1, ds = [...Array(7)].map((_, i) => ini + i);
+  const pessoas = funcsVis();
+  const a1 = Math.max(1, ini), b1 = Math.min(dim, ini + 6);
+  const linhas = pessoas.map(f => {
+    let fol = 0;
+    const tds = ds.map(d => {
+      if (d < 1 || d > dim) return '<td class="mw-c mw-c--fora"></td>';
+      const dd = sched[d] || {};
+      const sh = (dd.shifts || []).find(s => s.key === f.key);
+      const isF = (dd.folgam || []).includes(f.key);
+      const au = (dd.ausencias || []).find(x => x.key === f.key);
+      let inner = '<span class="mw-plus">+</span>', cls = '';
+      if (au) { const x = AUSENCIAS.find(z => z.key === au.tipo) || { icon:'📋', label:au.tipo }; inner = `<span class="mw-aus">${x.icon}<small>${mwEsc(x.label)}</small></span>`; cls = ' mw-c--aus'; fol++; }
+      else if (isF) { inner = '<span class="mw-folga">FOLGA</span>'; cls = ' mw-c--folga'; fol++; }
+      else if (sh) { const t = parte(sh.time); inner = t ? `<span class="mw-t"><b>${t[0]}</b><i>${t[1]}</i></span>` : `<span class="mw-t mw-t--raw">${mwEsc(sh.time)}</span>`; cls = ' mw-c--turno'; }
+      return `<td class="mw-c${cls}" data-d="${d}" data-k="${f.key}" ${sh && !isF && !au ? `style="--c-bg:${f.bg};--c-tx:${f.text};--c-bd:${f.border}"` : ''}><button type="button" class="mw-cb" onclick="abrirCelula(${d},'${f.key}')" aria-label="${mwEsc(f.label)}, dia ${d}: tocar para alterar">${inner}</button></td>`;
+    }).join('');
+    const nm = f.label.split(' ')[0]; const nome = nm.charAt(0).toUpperCase() + nm.slice(1).toLowerCase();
+    return `<tr><th scope="row" class="mw-n"><span class="mw-dot" style="background:${f.bg};border-color:${f.border}"></span>${mwEsc(nome)}</th>${tds}<td class="mw-f" title="Folgas e ausências na semana">${fol}</td></tr>`;
+  }).join('');
+  box.innerHTML = `
+    <div class="mw-nav">
+      <button type="button" class="mw-nav__b" onclick="mwGo(${mwSem - 1})" ${mwSem === 0 ? 'disabled' : ''} aria-label="Semana anterior">‹</button>
+      <div class="mw-nav__t"><b>Semana ${mwSem + 1} de ${total}</b><span>${a1}${b1 !== a1 ? '–' + b1 : ''} de ${ML[vM].toLowerCase()}</span></div>
+      <button type="button" class="mw-nav__b" onclick="mwGo(${mwSem + 1})" ${mwSem >= total - 1 ? 'disabled' : ''} aria-label="Próxima semana">›</button>
+    </div>
+    ${pessoas.length ? `<div class="mw-wrap"><table class="mw-tb">
+      <thead><tr><th class="mw-n mw-n--h">Quem</th>
+      ${ds.map((d, i) => `<th class="mw-h${d >= 1 && d <= dim && hoje.getDate() === d && cur ? ' mw-h--hoje' : ''}${d >= 1 && d <= dim && sched[d]?.type === 'holiday' ? ' mw-h--hol' : ''}">${d >= 1 && d <= dim ? `<button type="button" onclick="openHolModal(${d})" aria-label="Opções do dia ${d}">${DOW3[i]}<b>${d}</b></button>` : `${DOW3[i]}`}</th>`).join('')}
+      <th class="mw-h mw-h--f">Folgas</th></tr></thead><tbody>${linhas}</tbody></table></div>
+    <ol class="mw-how"><li><b>Toque</b> na célula da pessoa no dia (o <b>+</b>).</li><li><b>Escolha</b> turno, folga ou ausência.</li><li>Pronto — <b>salva sozinho</b>. Quando terminar, toque em <b>Publicar</b>.</li></ol>
+    <p class="mw-dica">Toque no <b>dia</b> (SEG, TER…) para feriado, copiar o dia ou ver tudo dele.</p>` : '<p class="mw-dica">Nenhuma pessoa neste setor. Use a aba <b>Equipe</b> para adicionar.</p>'}`;
+  aplicarMarcas();
+}
+
+let csCtx = null;
+window.abrirCelula = (d, key) => {
+  const f = fByKey(key), dd = sched[d] || {};
+  const sh = (dd.shifts || []).find(s => s.key === key), isF = (dd.folgam || []).includes(key), au = (dd.ausencias || []).find(x => x.key === key);
+  csCtx = { d, key };
+  const dow = new Date(vY, vM, d).getDay();
+  const atual = au ? `${(AUSENCIAS.find(z => z.key === au.tipo) || {}).label || au.tipo}` : isF ? 'Folga' : sh ? sh.time : 'Nada marcado';
+  let el = document.getElementById('cs');
+  if (!el) { el = document.createElement('div'); el.id = 'cs'; el.className = 'cs-ov'; el.onclick = e => { if (e.target === el) fecharCelula(); }; document.body.appendChild(el); }
+  el.innerHTML = `<div class="cs" role="dialog" aria-modal="true" aria-label="Definir o dia de ${mwEsc(f.label)}">
+    <div class="cs-grab"></div>
+    <div class="cs-head"><div><b style="color:${f.text}">${mwEsc(f.label)}</b><span>${DOW3[dow]}, ${d}/${String(vM + 1).padStart(2, '0')} · agora: <em>${mwEsc(atual)}</em></span></div>
+      <button type="button" class="cs-x" onclick="fecharCelula()" aria-label="Fechar">✕</button></div>
+    <div class="cs-sec">1 · Turno</div>
+    <div class="cs-grid">${turnosAtivos.map(t => `<button type="button" class="cs-b${sh && sh.time === t.value ? ' cs-b--on' : ''}" onclick="csTurno('${t.value}')"><b>${mwEsc(t.label)}</b><span>${t.value}</span></button>`).join('')}</div>
+    <div class="cs-sec">ou outro horário</div>
+    <div class="cs-custom"><input class="input" id="cs-time" maxlength="30" autocomplete="off" inputmode="text" placeholder="Ex.: 8h às 16h20" aria-describedby="cs-prev"><button type="button" class="btn btn--primary" onclick="csCustom()">Aplicar</button></div>
+    <div class="hora-prev" id="cs-prev" role="status" aria-live="polite"></div>
+    <div class="cs-sec">2 · Folga ou ausência</div>
+    <div class="cs-grid cs-grid--aus"><button type="button" class="cs-b cs-b--folga${isF ? ' cs-b--on' : ''}" onclick="csFolga()"><b>⛱ Folga</b><span>dia de descanso</span></button>
+    ${AUSENCIAS.map(x => `<button type="button" class="cs-b${au && au.tipo === x.key ? ' cs-b--on' : ''}" onclick="csAus('${x.key}')"><b>${x.icon} ${mwEsc(x.label)}</b></button>`).join('')}</div>
+    ${sh || isF || au ? '<button type="button" class="cs-limpar" onclick="csLimpar()">🗑 Limpar este dia (deixar vazio)</button>' : ''}
+  </div>`;
+  el.style.display = 'flex'; document.body.classList.add('cs-aberto');
+  ligarCampoHorario('cs-time', 'cs-prev', () => baseMin(vY, vM, d));
+};
+window.fecharCelula = () => { const el = document.getElementById('cs'); if (el) el.style.display = 'none'; document.body.classList.remove('cs-aberto'); csCtx = null; };
+document.addEventListener('keydown', e => { if (e.key === 'Escape') window.fecharCelula(); });
+
+function aplicarCelula(kind, val) {
+  if (!csCtx) return; const { d, key } = csCtx;
+  const dd = sched[d] || (sched[d] = { shifts: [], folgam: [] });
+  dd.shifts = (dd.shifts || []).filter(s => s.key !== key);
+  dd.folgam = (dd.folgam || []).filter(k => k !== key);
+  dd.ausencias = (dd.ausencias || []).filter(x => x.key !== key);
+  if (kind === 'turno') dd.shifts.push({ key, time: val });
+  if (kind === 'folga') dd.folgam.push(key);
+  if (kind === 'aus')   dd.ausencias.push({ key, tipo: val });
+  fecharCelula();
+  autoSave(); renderEditor(); renderSidebar(); runCltChecks();
+  const nome = fByKey(key).label.split(' ')[0];
+  const lbl = kind === 'turno' ? val : kind === 'folga' ? 'Folga' : kind === 'aus' ? ((AUSENCIAS.find(z => z.key === val) || {}).label || val) : 'dia limpo';
+  if (kind === 'turno') {
+    const av = avisosTurno(d, key, val, { rest: true });
+    if (av.length) { toast(`${nome}, dia ${d}: ${av.map(x => x.msg).join('; ')}`, 'warn'); return; }
+  }
+  toast(`${nome} · dia ${d}: ${lbl}`, 'ok');
+}
+window.csTurno = t => aplicarCelula('turno', t);
+window.csFolga = () => aplicarCelula('folga');
+window.csAus = k => aplicarCelula('aus', k);
+window.csLimpar = () => aplicarCelula('limpar');
+window.csCustom = () => {
+  const inp = document.getElementById('cs-time'), r = parseHorario(inp.value);
+  if (!r.ok) { inp.classList.add('input--err'); inp.focus(); toast(r.erro, 'warn'); return; }
+  aplicarCelula('turno', r.norm);
+};
+window.addEventListener('resize', () => { syncMWClass(); renderMW(); });
 
 function runCltChecks() {
   const alerts = [];
@@ -724,7 +850,7 @@ const _renderEditorBase = () => {
   g.dataset.pmax = Math.max(0, ...[...g.querySelectorAll('.cal-cell')].map(c => c.querySelectorAll('.cal-chip,.cal-off,.cal-ausencia').length));
   renderSetorBar();
 }
-function renderEditor() { _renderEditorBase(); aplicarMarcas(); }
+function renderEditor() { _renderEditorBase(); aplicarMarcas(); renderMW(); }
 
 // ── Filtro de setor (admin) ───────────────────
 function renderSetorBar() {

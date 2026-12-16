@@ -2,23 +2,33 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    match /escalas_loja1/{doc} {
-      allow read:  if resource.data.published == true || request.auth != null;
-      allow write: if request.auth != null;
+    // Só o(s) gestor(es) listado(s) aqui podem alterar dados.
+    function isGestor() {
+      return request.auth != null
+        && request.auth.token.email in ['xaviermarcio80@gmail.com'];
     }
-    match /escalas_loja2/{doc} {
-      allow read:  if resource.data.published == true || request.auth != null;
-      allow write: if request.auth != null;
+
+    // ── Loja 1 · Entre Lagos (ativa) ──
+    match /escalas_loja1/{doc} {
+      allow read:  if resource.data.published == true || isGestor();   // público só vê o que foi publicado
+      allow write: if isGestor();
     }
     match /historico_loja1/{doc} {
-      allow read, write: if request.auth != null;
+      allow read, write: if isGestor();
+    }
+
+    // ── Loja 2 · Itapoã Parque (vendida): dados preservados, mas só o gestor acessa ──
+    match /escalas_loja2/{doc} {
+      allow read, write: if isGestor();
     }
     match /historico_loja2/{doc} {
-      allow read, write: if request.auth != null;
+      allow read, write: if isGestor();
     }
-  match /configuracoes/{doc} {
+
+    // Equipe (config_loja*) e turnos (turnos_loja*): o painel público precisa ler a equipe
+    match /configuracoes/{doc} {
       allow read:  if true;
-      allow write: if request.auth != null;
+      allow write: if isGestor();
     }
   }
 }

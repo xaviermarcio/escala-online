@@ -146,7 +146,7 @@ function abas(v) {
     mes:    '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
     lista:  '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>'
   };
-  const it = [['semana','Semana'],['mes','Mês'],['lista','Lista']];
+  const it = [['mes','Mês'],['semana','Semana'],['lista','Lista']];
   return `<div class="vw-tabs" role="tablist" aria-label="Como ver a escala">
     <span class="vw-tabs__lbl">Ver por</span>
     ${it.map(([k,n]) => `<button role="tab" aria-selected="${v===k}" class="vw-tab${v===k?' vw-tab--on':''}" onclick="setVisao('${k}')">${ic[k]}<span>${n}</span></button>`).join('')}
@@ -250,16 +250,20 @@ window.abrirDia = d => {
 window.fecharDia = () => { const el = document.getElementById('dia-sheet'); if (el) el.style.display = 'none'; document.body.classList.remove('ds-aberto'); };
 document.addEventListener('keydown', e => { if (e.key === 'Escape') window.fecharDia(); });
 
-window.setVisao = v => { visao = v; prefSet('lr_visao', v); try { sessionStorage.setItem('lr_visao', v); } catch(e) {} cache = cache; render(); };
+window.setVisao = v => { esconderDica(); visao = v; prefSet('lr_visao', v); try { sessionStorage.setItem('lr_visao', v); } catch(e) {} cache = cache; render(); };
 window.setSemana = i => { semana = i; render(); };
 
 // avisos: "vire o celular" e "há mais de uma visão"
+function esconderDica() {   // lembrete de tela (não é dado pessoal): uma vez dispensado, não volta mais neste aparelho
+  document.getElementById('dica-visoes')?.remove();
+  try { localStorage.setItem('lr_dica_visoes','1'); sessionStorage.setItem('lr_dica_visoes','1'); } catch(e) {}
+}
 function dicaVisoes(main) {
-  let jaVi = false; try { jaVi = !!sessionStorage.getItem('lr_dica_visoes') || (prefOk() && !!localStorage.getItem('lr_dica_visoes')); } catch(e) {}
+  let jaVi = false; try { jaVi = !!localStorage.getItem('lr_dica_visoes') || !!sessionStorage.getItem('lr_dica_visoes'); } catch(e) {}
   if (jaVi || document.getElementById('dica-visoes')) return;
   const d = document.createElement('div'); d.id = 'dica-visoes'; d.className = 'dica'; d.setAttribute('role', 'note');
   d.innerHTML = '<span class="dica__i">💡</span><span><b>Novidade:</b> você pode ver a escala de 3 jeitos — <b>Semana</b>, <b>Mês</b> ou <b>Lista</b>. Toque nas abas acima para trocar.</span><button type="button" aria-label="Entendi">Entendi</button>';
-  d.querySelector('button').onclick = () => { d.remove(); try { sessionStorage.setItem('lr_dica_visoes','1'); if (prefOk()) localStorage.setItem('lr_dica_visoes','1'); } catch(e) {} };
+  d.querySelector('button').onclick = () => esconderDica();
   const tabs = main.querySelector('.vw-tabs'); if (tabs) tabs.after(d);
 }
 (function dicaGirar() {

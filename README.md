@@ -302,6 +302,10 @@ https://larose-escala.firebaseapp.com/*
 
 Painel público: abas **Semana** (padrão no celular: pessoas × dias, com folgas da semana), **Mês** (calendário) e **Lista** (dia a dia). Tocar em um dia abre uma folha com **todos** os detalhes (nome completo, horário, duração, folgas, ausências). Há aviso de "mais de uma visão" (uma vez) e aviso para virar o celular para a vertical quando está deitado. A visão fica lembrada se o colaborador permitir cookies de preferência. A impressão continua usando o calendário do mês em 1 folha.
 
+## 📱 Admin no celular: editor por semana
+
+Na tela **Escala** (celular/tablet) a montagem é por **semana**: cada linha uma pessoa, cada coluna um dia. **Toque na célula (+) → escolha turno, folga ou ausência** (ou digite outro horário) — 2 toques por dia, salva sozinho. Toque no dia (SEG, TER…) para feriado/copiar. A aba **Mês inteiro** mantém o fluxo antigo (calendário + bandeja). Na primeira entrada aparece um guia curto de 3 passos; o guia completo fica em Mais → Como usar. No PC nada mudou.
+
 ## 🧩 Setores
 
 Cada funcionário tem um campo `setor` (texto). Os padrões são **Operador, Reposição e Cozinha** (`public/js/setores.js`); novos setores nascem em **Equipe → Setor → ➕ Novo setor…**. Quem não tem setor aparece como **Geral**.

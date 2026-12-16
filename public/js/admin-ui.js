@@ -7,13 +7,13 @@ const $  = id => document.getElementById(id);
 const mq = window.matchMedia('(max-width: 900px)');
 
 // ── Painéis (sheets) ──────────────────────────
-const TITULOS = { mais: 'Mais opções', ajuda: 'Como usar este painel', alertas: 'Alertas da escala' };
+const TITULOS = { mais: 'Mais opções', ajuda: 'Como usar este painel', alertas: 'Alertas da escala', bemvindo: 'Bem-vindo! Veja como é simples' };
 
 window.mOpen = kind => {
   const sheet = $('m-sheet'), body = $('m-sheet-body');
   $('m-sheet-title').textContent = TITULOS[kind] || '';
   body.innerHTML = '';
-  if (kind === 'mais' || kind === 'ajuda') {
+  if (kind === 'mais' || kind === 'ajuda' || kind === 'bemvindo') {
     body.appendChild($(`tpl-${kind}`).content.cloneNode(true));
     body.querySelectorAll('.js-user-email').forEach(el => el.textContent = $('app-screen') ? (window.__userEmail || '') : '');
     if (kind === 'ajuda' && /iphone|ipad/i.test(navigator.userAgent) && !navigator.standalone) {
@@ -44,6 +44,7 @@ $('m-sheet-body').addEventListener('click', e => {
   if (!btn) return;
   const act = btn.dataset.act;
   if (act === 'mOpen(\'ajuda\')') { mOpen('ajuda'); return; }
+  if (act === 'mClose') { mClose(); return; }
   mClose();
   setTimeout(() => {
     switch (act) {
@@ -92,7 +93,7 @@ function sync() {
   }
   const pub = $('m-pub'), bp = $('btn-pub');
   if (pub) {
-    pub.textContent = st === 'pub' ? 'Despublicar (esconder dos funcionários)' : 'Publicar para funcionários';
+    pub.textContent = st === 'pub' ? 'Retirar do ar' : 'Publicar para funcionários';
     pub.className = `btn m-pub ${st === 'pub' ? 'btn--ghost' : 'btn--success'}`;
     pub.disabled = !!bp?.disabled;
   }
@@ -124,7 +125,7 @@ function primeiraAjuda() {
   try { visto = store.getItem('lr_admin_ajuda_v1') === '1' || sessionStorage.getItem('lr_admin_ajuda_v1') === '1'; } catch (e) {}
   if (visto) return;
   setTimeout(() => {
-    mOpen('ajuda');
+    mOpen('bemvindo');
     try { store.setItem('lr_admin_ajuda_v1', '1'); } catch (e) {}
   }, 900);
 }
