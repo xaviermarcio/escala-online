@@ -9,6 +9,7 @@ import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, sendP
 import { FIREBASE_CONFIG, LOJAS, FUNCIONARIOS, TURNOS_PADRAO, FERIADOS_DF, CLT, AUSENCIAS }
   from './firebase-config.js';
 import { SETORES_PADRAO, SETOR_SEM, setorDe, setorIcone } from './setores.js';
+import { parseHorario, avisosDuracao, previa, fmtDur } from './horario.js';
 
 // ── Init ─────────────────────────────────────
 const app  = initializeApp(FIREBASE_CONFIG);
@@ -24,7 +25,7 @@ const now = new Date();
 // ── State ─────────────────────────────────────
 let vY = now.getFullYear(), vM = now.getMonth();
 let turnosAtivos = [...TURNOS_PADRAO]; // mutable local copy, loaded from Firestore
-let lojaId = 'loja2';
+let lojaId = LOJAS[0].id;
 let funcs  = FUNCIONARIOS[lojaId];
 let sched  = {}, schedSnap = {}, meta = {};
 let pubM   = new Set(), draftM = new Set();
@@ -110,8 +111,23 @@ window.openShare = fresh => {
   document.getElementById('share-link').value = linkPublico();
   document.getElementById('share-msg').value  = msgCompartilhar();
   document.getElementById('share-native').style.display = navigator.share ? '' : 'none';
+  renderShareSetores();
   document.getElementById('share-modal').style.display = 'flex';
 };
+// links por setor: abrem a escala já no setor certo (o funcionário não precisa escolher)
+function linkSetor(n) { return linkPublico() + '&setor=' + encodeURIComponent(n); }
+function renderShareSetores() {
+  const box = document.getElementById('share-setores'); if (!box) return;
+  const nomes = [...new Set(funcs.map(setorDe))];
+  if (nomes.length < 2) { box.innerHTML = ''; return; }
+  box.innerHTML = '<div class="sec-label">Link por setor (abre direto na escala do setor)</div>' +
+    nomes.map(n => `<div class="share-setor"><span>${setorIcone(n)} ${n}</span><button type="button" class="btn btn--ghost btn--sm" data-setor="${String(n).replace(/"/g,'&quot;')}">Copiar link</button><button type="button" class="btn btn--success btn--sm" data-wa="${String(n).replace(/"/g,'&quot;')}">WhatsApp</button></div>`).join('');
+  box.onclick = async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.setor) { const ok = await copiar(linkSetor(b.dataset.setor)); toast(ok ? `Link do setor ${b.dataset.setor} copiado!` : 'Não foi possível copiar.', ok ? 'ok' : 'err'); }
+    if (b.dataset.wa) { const n = b.dataset.wa; window.open('https://wa.me/?text=' + encodeURIComponent(`📅 Escala de ${ML[vM]} ${vY} — setor ${n}\n${linkSetor(n)}`), '_blank', 'noopener'); }
+  };
+}
 window.closeShare = () => { document.getElementById('share-modal').style.display = 'none'; };
 async function copiar(txt) {
   try { await navigator.clipboard.writeText(txt); return true; }
@@ -186,6 +202,7 @@ function buildLojaTabs(id) {
     `<button class="loja-tab ${l.id===id?'loja-tab--active':''}" onclick="switchLoja('${l.id}')">${l.nome}</button>`
   ).join('');
   lojaId = id; funcs = FUNCIONARIOS[id];
+  document.getElementById('loja-tabs').style.display = LOJAS.length < 2 ? 'none' : '';   // uma loja só: sem abas
   const loja = lojaInfo();
   const hdr  = document.getElementById('admin-header');
   hdr.style.background = loja.colorDark;
@@ -320,8 +337,67 @@ function describeDay(d) {
 function parseEndTime(str)   { const p=str.split(/[–\-]/); if(p.length<2)return null; const m=p[1].trim().match(/(\d{2}):(\d{2})/); return m?+m[1]*60+ +m[2]:null; }
 function parseStartTime(str) { const m=str.match(/(\d{2}):(\d{2})/); return m?+m[1]*60+ +m[2]:null; }
 
+// ── Validação de horários (tempo real) ────────
+// Devolve avisos para UM turno. Não altera nada nem bloqueia: só explica o motivo.
+// opts.rest=true inclui o descanso entre dias (usado ao digitar; a varredura do mês faz o seu próprio).
+function avisosTurno(day, key, time, opts = {}) {
+  const r = parseHorario(time);
+  if (!r.ok) return [{ type:'err', msg:`horário “${time}” não é reconhecido (use 08:00–16:20)` }];
+  const out = avisosDuracao(r.min, baseMin(vY,vM,day)).filter(a => a.type !== 'info');
+  const lista = sched[day]?.shifts||[];
+  const meu = opts.idx ?? lista.length - 1;   // sem índice: é o último inserido
+  const outros = lista.filter((x,i) => x.key===key && i!==meu);
+  outros.forEach(o => {
+    const q = parseHorario(o.time); if (!q.ok) return;
+    if (r.ini < q.ini + q.min && q.ini < r.ini + r.min)
+      out.push({ type:'err', msg:`sobrepõe outro turno do mesmo dia (${o.time})` });
+  });
+  if (opts.rest) {
+    const prev = (sched[day-1]?.shifts||[]).filter(x => x.key===key).map(x => parseHorario(x.time)).filter(x => x.ok);
+    const next = (sched[day+1]?.shifts||[]).filter(x => x.key===key).map(x => parseHorario(x.time)).filter(x => x.ok);
+    prev.forEach(q => { const d = r.ini + 1440 - ((q.ini + q.min) % 1440 || (q.ini+q.min)); const rest = r.ini + 1440 - (q.ini + q.min); if (rest < CLT.minDescansoEntreJornadas*60) out.push({ type:'err', msg:`só ${Math.max(0,Math.round(rest/60))}h de descanso após o dia ${day-1} (mín. ${CLT.minDescansoEntreJornadas}h)` }); });
+    next.forEach(q => { const rest = q.ini + 1440 - (r.ini + r.min); if (rest < CLT.minDescansoEntreJornadas*60) out.push({ type:'err', msg:`só ${Math.max(0,Math.round(rest/60))}h de descanso até o dia ${day+1} (mín. ${CLT.minDescansoEntreJornadas}h)` }); });
+  }
+  return out;
+}
+// avisa (sem travar) logo depois de inserir um horário
+function avisarTurno(day, key, time) {
+  const av = avisosTurno(day, key, time, { rest:true });
+  if (!av.length) return;
+  const f = fByKey(key);
+  toast(`${f.label.split(' ')[0]}, dia ${day}: ${av.map(a => a.msg).join('; ')}`, 'warn');
+}
+// marcas visuais nos chips (preenchidas por runCltChecks)
+let marcas = {};
+function aplicarMarcas() {
+  document.querySelectorAll('.cal-chip--warn,.cal-chip--err').forEach(el => { el.classList.remove('cal-chip--warn','cal-chip--err'); el.removeAttribute('title'); el.querySelector('.cal-chip__flag')?.remove(); });
+  Object.entries(marcas).forEach(([k, lista]) => {
+    const [d, key] = k.split('|');
+    document.querySelectorAll(`#day-${d} .cal-chip[data-k="${key}"]`).forEach(el => {
+      const err = lista.some(a => a.type==='err');
+      el.classList.add(err ? 'cal-chip--err' : 'cal-chip--warn');
+      el.title = lista.map(a => a.msg).join('\n');
+      const fl = document.createElement('span'); fl.className = 'cal-chip__flag'; fl.textContent = '⚠'; fl.setAttribute('aria-label','Atenção: ' + el.title);
+      el.insertBefore(fl, el.firstChild);
+    });
+  });
+}
+// campo de horário com prévia ao vivo e normalização ao colar/sair
+function ligarCampoHorario(inputId, prevId, getBase) {
+  const inp = document.getElementById(inputId), pv = document.getElementById(prevId);
+  if (!inp || !pv || inp.dataset.lig) return; inp.dataset.lig = '1';
+  const atualiza = () => { const r = previa(inp.value, getBase()); pv.className = 'hora-prev' + (r.cls ? ' hora-prev--' + r.cls : ''); pv.textContent = r.texto; };
+  inp.addEventListener('input', atualiza);
+  inp.addEventListener('paste', () => setTimeout(() => { const r = parseHorario(inp.value); if (r.ok) inp.value = r.norm; atualiza(); }, 0));
+  inp.addEventListener('blur', () => { const r = parseHorario(inp.value); if (r.ok) inp.value = r.norm; atualiza(); });
+  inp.addEventListener('focus', atualiza);
+  inp.__atualiza = atualiza;
+}
+const baseHoje = () => baseMin(vY, vM, 20);
+
 function runCltChecks() {
   const alerts = [];
+  marcas = {};
   const dim    = new Date(vY,vM+1,0).getDate();
   const weeks  = [];
   let week = [];
@@ -349,15 +425,28 @@ function runCltChecks() {
         alerts.push({ type:'warn', msg:`${f.label} — sem folga na ${rotulo}`, day:wk[0] });
       }
     });
-    for (let d=1; d<dim; d++) {
-      const st = (sched[d]?.shifts||[]).filter(s=>s.key===f.key);
-      const sn = (sched[d+1]?.shifts||[]).filter(s=>s.key===f.key);
+    for (let d=1; d<=dim; d++) {
+      // 1) cada turno: formato, jornada, sobreposição
+      (sched[d]?.shifts||[]).forEach((sh,ix) => {
+        if (sh.key!==f.key) return;
+        avisosTurno(d, f.key, sh.time, { idx:ix }).forEach(a => {
+          alerts.push({ type:a.type==='err'?'err':'warn', msg:`${f.label} — dia ${d}: ${a.msg}`, day:d });
+          (marcas[d+'|'+f.key] ||= []).push(a);
+        });
+      });
+      // 2) descanso entre este dia e o seguinte
+      if (d === dim) continue;
+      const st = (sched[d]?.shifts||[]).filter(x=>x.key===f.key).map(x=>parseHorario(x.time)).filter(x=>x.ok);
+      const sn = (sched[d+1]?.shifts||[]).filter(x=>x.key===f.key).map(x=>parseHorario(x.time)).filter(x=>x.ok);
       if (!st.length || !sn.length) continue;
-      const end   = Math.max(...st.map(s=>parseEndTime(s.time)||0));
-      const start = Math.min(...sn.map(s=>parseStartTime(s.time)||1440));
+      const end   = Math.max(...st.map(x=>x.ini+x.min));
+      const start = Math.min(...sn.map(x=>x.ini));
       const rest  = (start+1440) - end;
-      if (rest < CLT.minDescansoEntreJornadas*60)
-        alerts.push({ type:'err', msg:`${f.label} — ${Math.round(rest/60)}h de descanso entre os dias ${d} e ${d+1} (mín. ${CLT.minDescansoEntreJornadas}h)`, day:d });
+      if (rest < CLT.minDescansoEntreJornadas*60) {
+        const a = { type:'err', msg:`${Math.max(0,Math.round(rest/60))}h de descanso até o dia ${d+1} (mín. ${CLT.minDescansoEntreJornadas}h)` };
+        alerts.push({ type:'err', msg:`${f.label} — ${a.msg.replace('até o dia', 'entre os dias '+d+' e')}`, day:d });
+        (marcas[d+'|'+f.key] ||= []).push(a);
+      }
     }
     let sunStreak = 0;
     for (let d=1; d<=dim; d++) {
@@ -372,6 +461,7 @@ function runCltChecks() {
   if (!alerts.length) {
     cont.innerHTML = '<div class="no-alerts">✓ Sem alertas CLT</div>';
     badge.className = 'badge badge--neutral'; badge.textContent = '✓ OK';
+    aplicarMarcas();
     return;
   }
   const hasErr = alerts.some(a => a.type==='err');
@@ -383,6 +473,7 @@ function runCltChecks() {
       <span>${a.msg}</span>
     </div>`
   ).join('');
+  aplicarMarcas();
 }
 window.scrollToDay = day => {
   document.getElementById(`day-${day}`)?.scrollIntoView({ behavior:'smooth', block:'center' });
@@ -528,7 +619,7 @@ function renderSidebar() {
 }
 
 // ── Render editor ─────────────────────────────
-function renderEditor() {
+const _renderEditorBase = () => {
   const todayDay = now.getFullYear()===vY&&now.getMonth()===vM ? now.getDate() : -1;
   const dim = new Date(vY,vM+1,0).getDate();
   const fw  = new Date(vY,vM,1).getDay();
@@ -603,7 +694,7 @@ function renderEditor() {
     (data.shifts||[]).forEach((s,i) => {
       if (!inSA(s.key)) return;
       const f=fByKey(s.key);
-      inner += `<div class="cal-chip${s.isSwap?' cal-chip--swap':''}" style="background:${f.bg};color:${f.text};border-color:${f.border}">
+      inner += `<div class="cal-chip${s.isSwap?' cal-chip--swap':''}" data-k="${s.key}" style="background:${f.bg};color:${f.text};border-color:${f.border}">
         <span class="cal-chip__name">${f.label.split(' ')[0]}${s.isSwap?' ⇄':''}</span><span class="cal-chip__ab">${abrev(f)}${s.isSwap?'⇄':''}</span>
         <span class="cal-chip__time">${s.time}</span>
         <button class="cal-chip__del" onclick="event.stopPropagation();removeShift(${d},${i})">✕</button>
@@ -629,8 +720,11 @@ function renderEditor() {
     inner += `<div class="drop-hint">Soltar aqui</div>`;
     cell.innerHTML=inner; g.appendChild(cell);
   }
+  g.dataset.rows = Math.ceil((fw+dim)/7);
+  g.dataset.pmax = Math.max(0, ...[...g.querySelectorAll('.cal-cell')].map(c => c.querySelectorAll('.cal-chip,.cal-off,.cal-ausencia').length));
   renderSetorBar();
 }
+function renderEditor() { _renderEditorBase(); aplicarMarcas(); }
 
 // ── Filtro de setor (admin) ───────────────────
 function renderSetorBar() {
@@ -731,20 +825,27 @@ function showTurnoPopup(day,funcKey,cx,cy) {
   pendingDrop={day,funcKey}; const f=fByKey(funcKey); const pop=document.getElementById('turno-popup');
   document.getElementById('popup-who').innerHTML=`<div class="turno-popup__who-dot" style="background:${f.bg};border:1px solid ${f.border}"></div><span style="color:${f.text}">${f.label}</span><span style="font-size:.75rem;color:var(--text-muted);margin-left:4px">→ Dia ${day}</span>`;
   document.getElementById('popup-grid').innerHTML=turnosAtivos.map(t=>`<button class="turno-popup__btn" onclick="confirmTurno('${t.value}')"><span class="turno-popup__btn-label">${t.label}</span><span class="turno-popup__btn-time">${t.value}</span></button>`).join('');
-  document.getElementById('popup-time').value=''; document.querySelector('.turno-popup__custom')?.style.removeProperty('display');
+  document.getElementById('popup-time').value=''; document.getElementById('popup-time').classList.remove('input--err'); document.getElementById('popup-time').__atualiza?.(); document.querySelector('.turno-popup__custom')?.style.removeProperty('display');
   const {left,top}=positionPopup(cx,cy,248,270);
   pop.style.left=left+'px'; pop.style.top=top+'px'; pop.style.display='block';
   setTimeout(()=>document.getElementById('popup-time').focus(),50);
 }
 window.confirmTurno = time => {
-  if(!pendingDrop)return; const{day,funcKey}=pendingDrop;
+  if(!pendingDrop)return; const{day,funcKey}=pendingDrop; time=(parseHorario(time).norm||time);
   const data=sched[day]||(sched[day]={shifts:[],folgam:[]});
   if(!data.shifts) data.shifts=[];
-  if(!data.shifts.some(s=>s.key===funcKey)){data.shifts.push({key:funcKey,time}); autoSave(); renderEditor(); runCltChecks();}
+  if(!data.shifts.some(s=>s.key===funcKey)){data.shifts.push({key:funcKey,time}); autoSave(); renderEditor(); runCltChecks(); avisarTurno(day,funcKey,time);}
+  else toast(`${fByKey(funcKey).label.split(' ')[0]} já tem horário no dia ${day}. Para trocar, remova o atual (✕) ou toque no número do dia.`,'warn');
   closePopup();
 };
-window.confirmCustomTime = () => { const t=document.getElementById('popup-time').value.trim(); if(t) confirmTurno(t); };
+window.confirmCustomTime = () => {
+  const inp = document.getElementById('popup-time'), r = parseHorario(inp.value);
+  if (!r.ok) { inp.__atualiza?.(); inp.classList.add('input--err'); inp.focus(); toast(r.erro, 'warn'); return; }
+  inp.classList.remove('input--err');
+  confirmTurno(r.norm);
+};
 window.closePopup = () => { document.getElementById('turno-popup').style.display='none'; pendingDrop=null; };
+ligarCampoHorario('popup-time','popup-prev',()=>baseMin(vY,vM,pendingDrop?.day||20));
 document.getElementById('popup-time').addEventListener('keydown',e=>{if(e.key==='Enter')confirmCustomTime();if(e.key==='Escape')closePopup();});
 document.addEventListener('click',e=>{const p=document.getElementById('turno-popup');if(p.style.display!=='none'&&!p.contains(e.target))closePopup();},{capture:true});
 
@@ -802,7 +903,8 @@ window.confirmFuncForTurno=funcKey=>{
   if(!pendingDrop)return;const{day,turno}=pendingDrop;
   const data=sched[day]||(sched[day]={shifts:[],folgam:[]});
   if(!data.shifts)data.shifts=[];
-  if(!data.shifts.some(s=>s.key===funcKey)){data.shifts.push({key:funcKey,time:turno.value});autoSave();renderEditor();runCltChecks();}
+  if(!data.shifts.some(s=>s.key===funcKey)){data.shifts.push({key:funcKey,time:turno.value});autoSave();renderEditor();runCltChecks();avisarTurno(day,funcKey,turno.value);}
+  else toast(`${fByKey(funcKey).label.split(' ')[0]} já tem horário no dia ${day}. Para trocar, remova o atual (✕) ou toque no número do dia.`,'warn');
   document.querySelector('.turno-popup__custom')?.style.removeProperty('display'); closePopup();
 };
 
@@ -840,15 +942,36 @@ window.openHolModal = day => {
   modalDay={shifts:JSON.parse(JSON.stringify(data.shifts||[])),folgam:JSON.parse(JSON.stringify(data.folgam||[]))};
   document.getElementById('sfunc').innerHTML=funcs.map(f=>`<option value="${f.key}">${f.label}</option>`).join('');
   document.getElementById('spreset').innerHTML=turnosAtivos.map(t=>`<option value="${t.value}">${t.label} — ${t.value}</option>`).join('');
-  document.getElementById('itime').value=TURNOS_PADRAO[0]?.value||'';
+  document.getElementById('itime').value=TURNOS_PADRAO[0]?.value||''; ligarCampoHorario('itime','itime-prev',()=>baseMin(vY,vM,holEditDay||20)); document.getElementById('itime').classList.remove('input--err'); document.getElementById('itime').__atualiza?.();
   renderHolShifts(); renderHolFolgas();
   document.getElementById('hol-modal').style.display='flex';
 };
 window.closeHolModal=()=>{document.getElementById('hol-modal').style.display='none';holEditDay=null;};
 window.closeHolOuter=e=>{if(e.target===document.getElementById('hol-modal'))closeHolModal();};
 window.toggleHol=()=>{const on=document.getElementById('htog').checked;document.getElementById('hnwrap').style.display=on?'block':'none';document.getElementById('hol-shifts-sec').style.display=on?'none':'block';document.getElementById('hol-folgas-sec').style.display=on?'none':'block';};
-window.applyPreset=()=>{document.getElementById('itime').value=document.getElementById('spreset').value;};
-window.addModalShift=()=>{const key=document.getElementById('sfunc').value,time=document.getElementById('itime').value.trim();if(!key||!time)return;modalDay.shifts.push({key,time});renderHolShifts();};
+window.applyPreset=()=>{const i=document.getElementById('itime');i.value=document.getElementById('spreset').value;i.__atualiza?.();};
+window.addModalShift=()=>{
+  const key=document.getElementById('sfunc').value, inp=document.getElementById('itime'), r=parseHorario(inp.value);
+  if(!key)return;
+  if(!r.ok){inp.classList.add('input--err');inp.focus();toast(r.erro,'warn');return;}
+  inp.classList.remove('input--err');
+  const av=modalAvisos(key,r.norm,-1);
+  modalDay.shifts.push({key,time:r.norm}); inp.value=r.norm; inp.__atualiza?.(); renderHolShifts();
+  if(av.length) toast(`${fByKey(key).label.split(' ')[0]}: ${av.map(a=>a.msg).join('; ')}`,'warn');
+};
+// avisos de um horário dentro do modal do dia (usa o rascunho do modal, não o salvo)
+function modalAvisos(key,time,ignoreIdx){
+  const r=parseHorario(time); if(!r.ok) return [{type:'err',msg:`horário “${time}” não reconhecido`}];
+  const out=avisosDuracao(r.min,baseMin(vY,vM,holEditDay||20)).filter(a=>a.type!=='info');
+  modalDay.shifts.forEach((o,i)=>{ if(i===ignoreIdx||o.key!==key) return; const q=parseHorario(o.time); if(q.ok&&r.ini<q.ini+q.min&&q.ini<r.ini+r.min) out.push({type:'err',msg:`sobrepõe outro horário do mesmo dia (${o.time})`}); });
+  return out;
+}
+window.editHolShift=(i,val)=>{
+  const r=parseHorario(val);
+  if(!r.ok){toast(r.erro+' — o horário anterior foi mantido','warn');renderHolShifts();return;}
+  modalDay.shifts[i].time=r.norm; renderHolShifts();
+  const av=modalAvisos(modalDay.shifts[i].key,r.norm,i); if(av.length) toast(av.map(a=>a.msg).join('; '),'warn');
+};
 window.removeHolShift=i=>{modalDay.shifts.splice(i,1);renderHolShifts();};
 window.toggleHolFolga=key=>{const idx=modalDay.folgam.indexOf(key);if(idx>=0)modalDay.folgam.splice(idx,1);else modalDay.folgam.push(key);renderHolFolgas();};
 function renderHolShifts(){
@@ -857,8 +980,8 @@ function renderHolShifts(){
   l.innerHTML=modalDay.shifts.map((s,i)=>{const f=fByKey(s.key);return`<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border)">
     <div style="width:7px;height:7px;border-radius:2px;background:${f.bg};border:1px solid ${f.border};flex-shrink:0"></div>
     <span style="flex:1;font-size:.8125rem;font-weight:500">${f.label}</span>
-    <span style="font-size:.75rem;font-family:var(--font-mono);color:var(--text-muted)">${s.time}</span>
-    <button class="btn btn--ghost btn--icon" onclick="removeHolShift(${i})" style="width:26px;height:26px">✕</button>
+    ${(()=>{const av=modalAvisos(s.key,s.time,i);const pior=av.find(a=>a.type==='err')||av[0];const dur=parseHorario(s.time);return `<input class="input hol-time-edit${pior?' input--err':''}" value="${s.time}" maxlength="30" aria-label="Horário de ${f.label}" title="${pior?pior.msg:'Toque para editar o horário'}" onchange="editHolShift(${i},this.value)"><span class="hol-dur${pior?' hol-dur--warn':''}">${pior?'⚠ '+pior.msg:(dur.ok?fmtDur(dur.min):'')}</span>`;})()}
+    <button class="btn btn--ghost btn--icon" onclick="removeHolShift(${i})" aria-label="Remover turno" style="width:30px;height:30px">✕</button>
   </div>`;}).join('');
 }
 function renderHolFolgas(){
@@ -1358,100 +1481,105 @@ async function saveTurnos() {
       turnos: turnosAtivos, updatedAt: new Date().toISOString()
     });
     toast('✓ Turnos salvos');
-  } catch(e) { toast('Erro ao salvar turnos'); }
+  } catch(e) { toast('Não salvou os turnos. Verifique a internet e tente de novo.', 'err'); }
 }
 
 window.openTurnoManager = () => {
-  renderTurnoList();
+  renderTurnoList(); ligarCampoHorario('new-turno-value','new-turno-prev',()=>R5X2_BASE_MIN);
   document.getElementById('turno-modal').style.display = 'flex';
 };
 window.closeTurnoModal = () => document.getElementById('turno-modal').style.display = 'none';
 window.closeTurnoOuter = e => { if(e.target===document.getElementById('turno-modal')) closeTurnoModal(); };
 
-function turnoHours(val) {
-  if (!val) return '';
-  const parts = val.split(/[–\-]/);
-  if (parts.length < 2) return '';
-  const [sh,sm]=(parts[0].trim().split(':').map(Number));
-  const [eh,em]=(parts[1].trim().split(':').map(Number));
-  if (isNaN(sh)||isNaN(eh)) return '';
-  let mins = (eh*60+em)-(sh*60+sm);
-  if (mins<0) mins+=1440;
-  const h=Math.floor(mins/60), m=mins%60;
-  return m>0?`${h}h${m}m`:`${h}h`;
-}
+function turnoHours(val) { const r = parseHorario(val); return r.ok ? fmtDur(r.min) : ''; }
+const escAttr = t => String(t).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
 
 function renderTurnoList() {
   document.getElementById('turno-list').innerHTML = turnosAtivos.map((t,i) => {
-    const hrs = turnoHours(t.value);
-    const isBase = hrs==='8h20m'||hrs==='8h20';
-    const hrsColor = hrs ? (isBase?'var(--green-d)':'var(--amber-d)') : 'var(--red)';
+    const r = parseHorario(t.value);
+    const dup = turnosAtivos.some((o,j) => j!==i && o.label.trim().toLowerCase()===t.label.trim().toLowerCase());
+    let badge = '', cor = 'var(--red)';
+    if (!r.ok) badge = '✕ horário inválido';
+    else {
+      const av = avisosDuracao(r.min, R5X2_BASE_MIN).find(x => x.type!=='info');
+      badge = (av ? '⚠ ' : '') + fmtDur(r.min) + (av ? ' — ' + av.msg.replace(/^jornada de [^—]+— /,'') : '');
+      cor = av ? 'var(--amber-d)' : 'var(--green-d)';
+    }
     return `
     <div class="turno-mgr-item" id="tmgr-${i}">
       <div class="turno-mgr-item__body">
-        <input class="input turno-mgr-item__label" value="${t.label}"
-          onchange="turnosAtivos[${i}].label=this.value.trim();buildDragPanel()"
-          placeholder="Nome" style="height:32px;font-size:.8125rem;font-weight:700;width:88px">
-        <input class="input turno-mgr-item__time" value="${t.value}"
-          onchange="updateTurnoTime(${i},this.value)"
-          placeholder="08:00–16:20" title="Formato: HH:MM–HH:MM"
-          style="height:32px;font-size:.8125rem;font-family:var(--mono);width:112px">
-        ${hrs?`<span style="font-size:.75rem;font-weight:700;color:${hrsColor};white-space:nowrap">${hrs}</span>`:''}
+        <input class="input turno-mgr-item__label${dup?' input--err':''}" value="${escAttr(t.label)}" maxlength="24" aria-label="Nome do turno"
+          onchange="renameTurno(${i},this.value)" placeholder="Nome" style="height:36px;font-size:.8125rem;font-weight:700;width:96px">
+        <input class="input turno-mgr-item__time${r.ok?'':' input--err'}" value="${escAttr(t.value)}" maxlength="30" aria-label="Horário do turno"
+          onchange="updateTurnoTime(${i},this.value)" placeholder="08:00–16:20" title="Pode digitar 8:00-16:20, 0800 1620…"
+          style="height:36px;font-size:.8125rem;font-family:var(--mono);width:120px">
+        <span class="turno-mgr-badge" style="color:${cor}">${badge}${dup?' · nome repetido':''}</span>
       </div>
-      <button class="btn btn--danger btn--sm btn--icon" onclick="deleteTurno(${i})" title="Remover">
+      <button class="btn btn--ghost btn--sm btn--icon" onclick="duplicateTurno(${i})" title="Duplicar" aria-label="Duplicar turno ${escAttr(t.label)}">⎘</button>
+      <button class="btn btn--danger btn--sm btn--icon" onclick="deleteTurno(${i})" title="Excluir" aria-label="Excluir turno ${escAttr(t.label)}">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
       </button>
     </div>`;
   }).join('');
 }
 
+window.renameTurno = (i, v) => {
+  v = v.trim();
+  if (!v) { toast('O turno precisa de um nome', 'warn'); renderTurnoList(); return; }
+  turnosAtivos[i].label = v; buildDragPanel(); renderTurnoList();
+  if (turnosAtivos.some((o,j) => j!==i && o.label.trim().toLowerCase()===v.toLowerCase())) toast(`Já existe outro turno chamado “${v}”`, 'warn');
+};
+
 window.updateTurnoTime = (i, val) => {
-  turnosAtivos[i].value = val.trim();
-  buildDragPanel();
-  // Re-render just the hours badge for this item
-  const hrs = turnoHours(val.trim());
-  const el = document.querySelector(`#tmgr-${i} span[style*='font-weight:700']`);
-  if (el && hrs) el.textContent = hrs;
-  renderTurnoList(); // full re-render to update color
+  const r = parseHorario(val);
+  if (!r.ok) { toast(r.erro + ' — mantive o horário anterior', 'warn'); renderTurnoList(); return; }
+  turnosAtivos[i].value = r.norm;
+  buildDragPanel(); renderTurnoList();
+  const av = avisosDuracao(r.min, R5X2_BASE_MIN).filter(x => x.type!=='info');
+  if (av.length) toast(av.map(a => a.msg).join('; '), 'warn');
 };
 
 window.deleteTurno = i => {
-  if (turnosAtivos.length <= 1) { toast('Precisa ter ao menos 1 turno'); return; }
+  if (turnosAtivos.length <= 1) { toast('Precisa ter ao menos 1 turno', 'warn'); return; }
+  const t = turnosAtivos[i];
+  if (!confirm(`Excluir o turno “${t.label}” (${t.value})?\n\nOs dias da escala que já usam esse horário NÃO mudam. Ele só deixa de aparecer nos botões.`)) return;
   turnosAtivos.splice(i, 1);
-  buildDragPanel();
-  renderTurnoList();
+  buildDragPanel(); renderTurnoList();
+  toast(`Turno “${t.label}” excluído. Toque em “Salvar turnos” para confirmar.`, 'ok');
 };
 
 window.addTurno = () => {
   const label = document.getElementById('new-turno-label').value.trim();
-  const value = document.getElementById('new-turno-value').value.trim();
-  if (!label) { toast('Informe o nome do turno'); return; }
-  if (!value) { toast('Informe o horário — ex: 08:00–16:20'); return; }
-  // Basic format validation
-  if (!/^\d{2}:\d{2}[–-]\d{2}:\d{2}$/.test(value.trim())) {
-    toast('Formato inválido — use HH:MM–HH:MM'); return;
-  }
-  if (turnosAtivos.find(t=>t.label.toLowerCase()===label.toLowerCase())) {
-    toast(`Turno "${label}" já existe`); return;
-  }
-  turnosAtivos.push({ label, value });
+  const inp = document.getElementById('new-turno-value');
+  if (!label) { toast('Dê um nome ao turno (ex.: Manhã C)', 'warn'); document.getElementById('new-turno-label').focus(); return; }
+  const r = parseHorario(inp.value);
+  if (!r.ok) { inp.classList.add('input--err'); inp.focus(); toast(r.erro, 'warn'); return; }
+  inp.classList.remove('input--err');
+  if (turnosAtivos.find(t=>t.label.toLowerCase()===label.toLowerCase())) { toast(`Já existe um turno chamado “${label}”`, 'warn'); return; }
+  turnosAtivos.push({ label, value: r.norm });
   document.getElementById('new-turno-label').value = '';
-  document.getElementById('new-turno-value').value = '';
-  buildDragPanel();
-  renderTurnoList();
-  toast(`✓ Turno "${label}" criado — clique em Salvar turnos`);
+  inp.value = ''; inp.__atualiza?.();
+  buildDragPanel(); renderTurnoList();
+  toast(`✓ Turno “${label}” criado. Toque em “Salvar turnos” para confirmar.`, 'ok');
+  const av = avisosDuracao(r.min, R5X2_BASE_MIN).filter(x => x.type!=='info');
+  if (av.length) toast(av.map(a => a.msg).join('; '), 'warn');
 };
 
-// Duplicate a turno (copy its time, change the name)
+// Duplicar um turno (copia o horário; você muda o nome)
 window.duplicateTurno = i => {
   const t = turnosAtivos[i];
-  const newLabel = t.label + ' (cópia)';
-  turnosAtivos.splice(i+1, 0, { label: newLabel, value: t.value });
-  buildDragPanel();
-  renderTurnoList();
+  let nome = t.label + ' (cópia)', n = 2;
+  while (turnosAtivos.some(o => o.label.toLowerCase()===nome.toLowerCase())) nome = `${t.label} (cópia ${n++})`;
+  turnosAtivos.splice(i+1, 0, { label: nome, value: t.value });
+  buildDragPanel(); renderTurnoList();
+  toast('Turno duplicado. Ajuste o nome e o horário.', 'ok');
 };
 
 window.saveTurnosAndClose = async () => {
+  const ruim = turnosAtivos.find(t => !parseHorario(t.value).ok);
+  if (ruim) { toast(`O turno “${ruim.label}” está com horário inválido. Corrija antes de salvar.`, 'err'); return; }
+  const nomes = turnosAtivos.map(t => t.label.trim().toLowerCase());
+  if (new Set(nomes).size !== nomes.length) { toast('Há turnos com o mesmo nome. Renomeie antes de salvar.', 'err'); return; }
   await saveTurnos();
   closeTurnoModal();
 };

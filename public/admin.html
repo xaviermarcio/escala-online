@@ -11,7 +11,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="La Rose Admin">
   <link rel="manifest" href="manifest-admin.json">
-  <link rel="apple-touch-icon" href="assets/icon-192.svg">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
   <link rel="icon" type="image/svg+xml" href="assets/icon-192.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -19,6 +19,7 @@
   <link rel="stylesheet" href="css/admin.css?v=20261214">
   <link rel="stylesheet" href="css/admin-mobile.css?v=20261214">
   <link rel="stylesheet" href="css/lgpd.css?v=20261214">
+  <link rel="stylesheet" href="css/print.css?v=20261214" media="print">
 </head>
 <body class="is-admin">
 
@@ -89,7 +90,7 @@
           </svg>
         </div>
         <span class="ah-name">La Rose</span>
-        <span class="ah-role">Admin</span><span class="ah-role" title="Versão do sistema" style="background:#16a34a;color:#fff;margin-left:4px">5×2 · v14/12</span>
+        <span class="ah-role">Admin</span><span class="ah-role" title="Versão do sistema" style="background:#16a34a;color:#fff;margin-left:4px">5×2 · v16/12</span>
       </div>
       <div class="ah-actions">
         <div class="loja-tabs" id="loja-tabs"></div>
@@ -113,6 +114,7 @@
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           <span>PDF</span>
         </button>
+        <button class="ah-btn ah-btn--ghost ah-help" onclick="mOpen('ajuda')" title="Como usar este painel (passo a passo)" aria-label="Ajuda: como usar este painel">❓ <span>Ajuda</span></button>
         <button class="ah-btn ah-btn--danger" onclick="doLogout()">Sair</button>
       </div>
     </div>
@@ -234,7 +236,7 @@
       <div class="card">
         <div class="card__head">
           <span class="card__label">Turnos</span>
-          <button class="btn btn--ghost btn--sm" onclick="openTurnoManager()" style="height:22px;padding:0 7px;font-size:.625rem">+ Criar</button>
+          <button class="btn btn--ghost btn--sm" onclick="openTurnoManager()" title="Criar, editar ou excluir turnos" aria-label="Gerenciar turnos: criar, editar ou excluir" style="min-height:30px;padding:0 10px;font-size:.6875rem;font-weight:800">⚙ Gerenciar</button>
         </div>
         <div class="card__body" style="display:flex;flex-direction:column;gap:5px">
           <div id="turno-chips"></div>
@@ -259,9 +261,10 @@
   <div class="turno-popup__who" id="popup-who"></div>
   <div class="turno-popup__grid" id="popup-grid"></div>
   <div class="turno-popup__custom">
-    <input class="input" type="text" id="popup-time" placeholder="08:00–16:20" maxlength="12" style="font-size:.8125rem">
-    <button class="btn btn--primary btn--sm" onclick="confirmCustomTime()">✓</button>
+    <input class="input" type="text" id="popup-time" placeholder="Outro horário: 08:00–16:20" maxlength="30" inputmode="text" autocomplete="off" aria-describedby="popup-prev" style="font-size:.8125rem">
+    <button class="btn btn--primary btn--sm" onclick="confirmCustomTime()" aria-label="Confirmar horário">✓</button>
   </div>
+  <div class="hora-prev" id="popup-prev" role="status" aria-live="polite"></div>
 </div>
 
 <!-- ═══ DAY MODAL ═══ -->
@@ -300,10 +303,12 @@
           </div>
           <div class="field">
             <label>Horário</label>
-            <input class="input" type="text" id="itime" placeholder="08:00–16:20" maxlength="12" style="width:110px">
+            <input class="input" type="text" id="itime" placeholder="08:00–16:20" maxlength="30" autocomplete="off" aria-describedby="itime-prev" style="width:130px">
           </div>
           <button class="btn btn--primary btn--sm" onclick="addModalShift()" style="align-self:flex-end">+ Turno</button>
         </div>
+        <div class="hora-prev" id="itime-prev" role="status" aria-live="polite"></div>
+        <p class="hora-dica">Pode digitar ou colar o horário de qualquer jeito: <b>8:00-16:20</b>, <b>0800 1620</b>, <b>8h às 16h20</b>. O sistema ajeita para 08:00–16:20.</p>
       </div>
       <div id="hol-folgas-sec" style="margin-top:1.25rem">
         <div class="sec-label">Folgas</div>
@@ -480,6 +485,7 @@
         <label for="share-msg">Mensagem (você pode editar)</label>
         <textarea class="input" id="share-msg" rows="4" style="height:auto;resize:vertical;padding:10px 12px;line-height:1.45"></textarea>
       </div>
+      <div id="share-setores" style="margin-bottom:1rem"></div>
       <div style="display:flex;flex-direction:column;gap:8px">
         <button class="btn btn--success" onclick="shareWhats()">💬 Enviar pelo WhatsApp</button>
         <button class="btn btn--ghost" id="share-native" onclick="shareNative()">📤 Compartilhar em outro app…</button>
@@ -542,9 +548,13 @@
     <li><b>Escolha o mês</b> nas setas ‹ › no topo da tela e a loja nas abas coloridas.</li>
     <li><b>Passo 1 — escolha o que colocar:</b> na faixa de baixo, toque em <i>quem vai trabalhar</i>, em um <i>turno</i>, em <i>Folga</i> ou em uma <i>ausência</i> (atestado, férias…).</li>
     <li><b>Passo 2 — toque no dia</b> do calendário. Se escolheu uma pessoa, aparece a lista de horários; se escolheu um turno, aparece a lista de pessoas.</li>
+    <li><b>Horário diferente do padrão?</b> Ao escolher a pessoa, digite o horário no campo “Outro horário” (ex.: <i>8:00-16:20</i>, <i>0800 1620</i> ou <i>8h às 16h20</i>) — também funciona colando. O sistema mostra a duração na hora e ajeita o formato.</li>
+    <li><b>Criar, editar ou excluir turnos:</b> na faixa de turnos, toque em <i>⚙ Gerenciar</i>. Depois toque em <b>Salvar turnos</b>. Excluir um turno <b>não</b> muda os dias que já usam esse horário.</li>
+    <li><b>⚠ Avisos em tempo real:</b> se um horário fugir das regras (jornada acima de 10h, turnos que se sobrepõem, menos de 11h de descanso, 5x2), o horário fica com ⚠ no calendário e o motivo aparece no aviso e no contador de alertas. Nada trava: você decide se corrige.</li>
     <li><b>Para ver ou corrigir um dia inteiro</b>, toque no dia sem escolher nada antes. Dá para trocar horários, marcar feriado e copiar o dia.</li>
     <li><b>Tudo salva sozinho como rascunho.</b> Os funcionários só veem quando você toca em <b>Publicar para funcionários</b>. Depois de publicado, qualquer alteração já fica visível na hora.</li>
     <li><b>Regra 5x2 (a partir de 16/12/2026):</b> cada pessoa precisa de 2 folgas por semana, em quaisquer dias. O contador de alertas mostra quem está fora da regra — toque nele para ver.</li>
+    <li><b>Imprimir / PDF:</b> toque em <i>PDF</i> (ou Mais → Exportar PDF). A escala sai em uma folha A4 deitada.</li>
     <li><b>Errou?</b> Toque no dia e remova. Mês inteiro errado? Em <i>Mais → Limpar este mês</i>.</li>
   </ol>
   <button type="button" class="btn btn--primary m-ok" onclick="mClose()">Entendi</button>
@@ -553,6 +563,7 @@
 <script type="module" src="js/admin.js?v=20261214"></script>
 <script type="module" src="js/admin-ui.js?v=20261214"></script>
 <script src="js/lgpd.js?v=20261214" defer></script>
+<script src="js/pwa.js?v=20261214" defer></script>
 
 <!-- Copy day modal -->
 <div class="overlay" id="copy-day-modal" style="display:none" onclick="if(event.target===this)closeCopyDayModal()">
@@ -604,10 +615,11 @@
         </div>
         <div class="field" style="flex:1;min-width:110px">
           <label>Horário</label>
-          <input class="input" id="new-turno-value" placeholder="07:30–17:30" style="height:36px;font-family:var(--mono)">
+          <input class="input" id="new-turno-value" placeholder="07:30–17:30" maxlength="30" autocomplete="off" aria-describedby="new-turno-prev" style="height:36px;font-family:var(--mono)">
         </div>
-        <button class="btn btn--primary btn--sm" onclick="addTurno()" style="height:36px">+</button>
+        <button class="btn btn--primary btn--sm" onclick="addTurno()" style="height:36px" aria-label="Adicionar turno">+ Criar</button>
       </div>
+      <div class="hora-prev" id="new-turno-prev" role="status" aria-live="polite"></div>
     </div>
     <div class="modal__footer">
       <button class="btn btn--ghost btn--sm" onclick="closeTurnoModal()">Cancelar</button>

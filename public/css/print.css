@@ -1,0 +1,89 @@
+/* ═══════════════════════════════════════════════════════════
+   Impressão / PDF — a escala inteira em UMA folha A4 (paisagem)
+   Carregado por último (media="print"), então vence as regras antigas.
+   data-pmax = maior nº de itens em um dia (calculado em JS) → ajusta a fonte.
+   ═══════════════════════════════════════════════════════════ */
+@page { size: A4 landscape; margin: 7mm; }
+@media print {
+  html, body { height: auto !important; overflow: visible !important; background: #fff !important; font-size: 10px !important;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  * { animation: none !important; transition: none !important; }
+  html body .admin-header, html body .sidebar, html body .drag-panel, html body .editor-top, html body #fer-banner, html body .mode-sw, html body .tray-toggle, html body .clt-panel,
+  .toast, .lgpd, #m-bar, #m-nav, #m-sheet, #m-pending, .m-sheet, .overlay, .turno-popup, #setor-bar, .setor-bar, .legal-links,
+  #install-bar, .update-bar { display: none !important; }
+
+  /* ── ADMIN ── */
+  .is-admin .admin-layout { display: block !important; padding: 0 !important; margin: 0 !important; }
+  .is-admin .editor { padding: 0 !important; margin: 0 !important; width: 100% !important; min-width: 0 !important; }
+  .print-header-admin { display: flex !important; justify-content: space-between; align-items: baseline; gap: 12px;
+    padding: 0 0 3px !important; margin: 0 0 4px !important; border-bottom: 1.5px solid var(--loja-color, #1d4ed8) !important; }
+  .print-header-admin__title { font-size: 13pt !important; font-weight: 800; }
+  .print-header-admin__sub { font-size: 8pt !important; margin: 0 !important; color: #475569 !important; }
+  .cal-grid { display: grid !important; grid-template-columns: repeat(7, minmax(0, 1fr)) !important; gap: 2px !important; margin: 0 !important; }
+  .cal-wday { padding: 2px 0 !important; font-size: 7pt !important; line-height: 1.2 !important; }
+  .cal-cell { min-height: 0 !important; height: auto !important; padding: 2px 3px 3px !important; border-radius: 3px !important;
+    overflow: hidden !important; break-inside: avoid; page-break-inside: avoid; box-shadow: none !important; }
+  .cal-cell--empty { border: 0 !important; background: transparent !important; }
+  .cal-cell__num { margin: 0 0 1px !important; min-height: 0 !important; line-height: 1.1 !important; }
+  .cal-cell__num-val { font-size: 7.5pt !important; }
+  .cal-cell__num > span:last-child, .cal-cell__opts, .drop-hint, .cal-chip__del, .cal-chip__ab, .cal-off__ab, .today-dot { display: none !important; }
+  .cal-chip, .cal-off, .cal-ausencia { display: flex !important; flex-direction: row !important; align-items: center; justify-content: space-between;
+    gap: 3px; font-size: 6.5pt !important; line-height: 1.25 !important; padding: 0 3px !important; margin: 0 0 1px !important; border-radius: 3px !important; min-height: 0 !important; height: auto !important; }
+  .cal-chip__name, .cal-off__full { display: inline !important; flex: 1; min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cal-chip__time { display: inline !important; font-size: 5.8pt !important; opacity: .85 !important; margin: 0 !important; white-space: nowrap; }
+  .hol-tag { font-size: 6pt !important; padding: 0 3px !important; margin: 0 0 1px !important; }
+  .print-legend { display: flex !important; flex-wrap: wrap; gap: 4px 10px; padding: 3px 0 0 !important; margin: 4px 0 0 !important; font-size: 7pt !important; border-top: 1px solid #cbd5e1 !important; break-inside: avoid; }
+  .print-legend * { font-size: 7pt !important; }
+
+  /* ── PÚBLICO ── */
+  .header, .filter-bar, .footer, .stats, #store-screen, .ha-btn, .ha-month, .profile { display: none !important; }
+  .page { padding: 0 !important; margin: 0 !important; max-width: none !important; }
+  .print-header { display: flex !important; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0 0 4px !important; padding: 0 0 3px !important; border-bottom: 1.5px solid #1d4ed8; }
+  .print-header__title { font-size: 13pt !important; } .print-header__sub { font-size: 8pt !important; margin: 0 !important; }
+  .calendar { gap: 2px !important; grid-template-columns: repeat(7, minmax(0, 1fr)) !important; }
+  .cal-day { min-height: 0 !important; height: auto !important; padding: 2px 3px 3px !important; border-radius: 3px !important; opacity: 1 !important;
+    overflow: hidden !important; break-inside: avoid; page-break-inside: avoid; box-shadow: none !important; }
+  .cal-day--empty { border: 0 !important; background: transparent !important; }
+  .cal-day__num { font-size: 7.5pt !important; margin: 0 0 1px !important; line-height: 1.1 !important; }
+  .today-pip { display: none !important; }
+  .chip, .off-badge, .ausencia-badge { display: flex !important; flex-direction: row !important; align-items: center; justify-content: space-between; gap: 3px;
+    font-size: 6.5pt !important; line-height: 1.25 !important; padding: 0 3px !important; margin: 0 0 1px !important; border-radius: 3px !important; min-height: 0 !important; }
+  .chip__n { flex: 1; min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chip__t { display: inline !important; font-size: 5.8pt !important; white-space: nowrap; margin: 0 !important; }
+  .hol-label { font-size: 6pt !important; padding: 0 3px !important; margin: 0 0 1px !important; }
+  .legend { display: flex !important; flex-wrap: wrap; gap: 4px 10px; margin: 4px 0 0 !important; padding: 3px 6px !important; font-size: 7pt !important; border-radius: 4px !important; }
+  .legend * { font-size: 7pt !important; }
+
+  /* menos itens por dia → fonte maior; mais itens → menor (sempre cabe em 1 folha) */
+  [data-pmax="0"], [data-pmax="1"], [data-pmax="2"], [data-pmax="3"], [data-pmax="4"], [data-pmax="5"] { --pz: 1.25; }
+  [data-pmax="6"], [data-pmax="7"] { --pz: 1; }
+  [data-pmax="8"], [data-pmax="9"] { --pz: .88; }
+  [data-pmax="10"], [data-pmax="11"], [data-pmax="12"] { --pz: .78; }
+  [data-pmax] .cal-chip, [data-pmax] .cal-off, [data-pmax] .cal-ausencia, [data-pmax] .chip, [data-pmax] .off-badge, [data-pmax] .ausencia-badge { font-size: calc(6.5pt * var(--pz, 1)) !important; }
+  [data-pmax] .cal-chip__time, [data-pmax] .chip__t { font-size: calc(5.8pt * var(--pz, 1)) !important; }
+}
+
+/* compacta o "casco" dos chips (borda/margem) — o ganho de altura vem daqui */
+@media print {
+  .cal-chip, .cal-off, .cal-ausencia, .chip, .off-badge, .ausencia-badge { border-width: .5px !important; margin: 0 0 .5px !important; line-height: 1.12 !important; box-shadow: none !important; }
+  .cal-cell, .cal-day { padding: 1.5px 2.5px 2px !important; }
+  [data-pmax="10"] .cal-chip, [data-pmax="11"] .cal-chip, [data-pmax="12"] .cal-chip, [data-pmax="13"] .cal-chip, [data-pmax="14"] .cal-chip,
+  [data-pmax="10"] .cal-off, [data-pmax="11"] .cal-off, [data-pmax="12"] .cal-off, [data-pmax="13"] .cal-off, [data-pmax="14"] .cal-off,
+  [data-pmax="10"] .cal-ausencia, [data-pmax="11"] .cal-ausencia, [data-pmax="12"] .cal-ausencia, [data-pmax="13"] .cal-ausencia, [data-pmax="14"] .cal-ausencia,
+  [data-pmax="10"] .chip, [data-pmax="11"] .chip, [data-pmax="12"] .chip, [data-pmax="13"] .chip, [data-pmax="14"] .chip { border-width: 0 !important; line-height: 1.02 !important; margin-bottom: .4px !important; }
+  [data-pmax="13"], [data-pmax="14"], [data-pmax="15"], [data-pmax="16"] { --pz: .7; }
+}
+@media print {
+  .print-legend { gap: 1px 7px !important; padding: 2px 0 0 !important; margin: 2px 0 0 !important; }
+  .print-legend, .print-legend * { font-size: 6pt !important; line-height: 1.2 !important; }
+  .print-legend > *, .print-legend span { margin: 0 !important; }
+  .print-legend span > span, .print-legend div > span:first-child { width: 7px !important; height: 7px !important; }
+  .print-header-admin { margin-bottom: 2px !important; }
+}
+/* último recurso: mês de 6 semanas com muita gente → reduz um pouco o conjunto para não virar a 2ª folha */
+@media print {
+  .editor:has([data-rows="6"][data-pmax="10"]), .editor:has([data-rows="6"][data-pmax="11"]), .editor:has([data-rows="6"][data-pmax="12"]),
+  .page:has([data-rows="6"][data-pmax="10"]), .page:has([data-rows="6"][data-pmax="11"]), .page:has([data-rows="6"][data-pmax="12"]) { zoom: .86; }
+  .editor:has([data-rows="6"][data-pmax="13"]), .editor:has([data-rows="6"][data-pmax="14"]), .editor:has([data-rows="6"][data-pmax="15"]), .editor:has([data-rows="6"][data-pmax="16"]),
+  .page:has([data-rows="6"][data-pmax="13"]), .page:has([data-rows="6"][data-pmax="14"]), .page:has([data-rows="6"][data-pmax="15"]), .page:has([data-rows="6"][data-pmax="16"]) { zoom: .8; }
+}

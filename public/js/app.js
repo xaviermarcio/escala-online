@@ -20,13 +20,24 @@ let lojaData = null;
 let funcs    = [];
 let filter   = 'todos';
 let setor    = 'todos';          // setor escolhido pelo colaborador
+let visao    = null;             // 'semana' | 'mes' | 'lista' (como o colaborador prefere ver)
+let semana   = null;             // índice da semana mostrada na visão "Semana"
+let diaCtx   = null;             // dados do mês para a folha de detalhes do dia
+let setorOk  = false;            // o colaborador já escolheu (ou veio no link) o setor dele?
 let cache    = {};
 
 // Preferências (loja/setor lembrados) só são gravadas se o colaborador permitiu (LGPD)
 const prefOk  = () => !window.lgpdAllows || window.lgpdAllows('pref');
 const prefSet = (k, v) => { try { if (prefOk()) localStorage.setItem(k, v); } catch(e) {} };
 const prefGet = k => { try { return prefOk() ? localStorage.getItem(k) : null; } catch(e) { return null; } };
+// o setor vale ao menos durante a visita, mesmo sem permitir preferências (sessionStorage some ao fechar)
+const setorSalvo = id => prefGet('lr_setor_'+id) || (() => { try { return sessionStorage.getItem('lr_setor_'+id); } catch(e) { return null; } })();
+const setorGuardar = (id, v) => { prefSet('lr_setor_'+id, v); try { sessionStorage.setItem('lr_setor_'+id, v); } catch(e) {} };
+const visaoPadrao = () => (window.matchMedia('(max-width: 700px)').matches ? 'semana' : 'mes');
+const visaoSalva = () => { const v = prefGet('lr_visao') || (() => { try { return sessionStorage.getItem('lr_visao'); } catch(e) { return null; } })(); return ['semana','mes','lista'].includes(v) ? v : null; };
+const paramSetor = new URLSearchParams(location.search).get('setor');
 window.addEventListener('lgpd:change', () => {          // acabou de aceitar → grava a escolha atual
+  if (visao) prefSet('lr_visao', visao);
   if (lojaId) { prefSet('lr_loja', lojaId); prefSet('lr_setor_'+lojaId, setor); }
 });
 
@@ -53,7 +64,7 @@ window.selectStore = async id => {
   lojaId   = id;
   funcs    = FUNCIONARIOS[id] || []; // fallback to static config
   filter   = 'todos';
-  setor    = 'todos';
+  setor    = 'todos'; setorOk = false;
   cache    = {};
   prefSet('lr_loja', id);
   applyTheme();
@@ -62,8 +73,10 @@ window.selectStore = async id => {
   document.getElementById('hdr-store').textContent = lojaData.nome;
   // Load custom funcs from Firestore (added via admin)
   await loadFuncsForLoja(id);
-  const salvo = prefGet('lr_setor_'+id);
-  if (salvo && funcs.some(f => setorDe(f) === salvo)) setor = salvo;   // lembra o setor deste aparelho
+  // setor: vem do link (?setor=Cozinha), ou do que o colaborador já escolheu neste aparelho
+  const doLink = paramSetor && funcs.map(setorDe).find(n => n.toLowerCase() === paramSetor.toLowerCase());
+  const salvo  = doLink || setorSalvo(id);
+  if (salvo && funcs.some(f => setorDe(f) === salvo)) { setor = salvo; setorOk = true; }
   render();
 };
 
@@ -78,9 +91,10 @@ async function loadFuncsForLoja(id) {
 }
 
 window.backToStores = () => {
+  if (LOJAS.length === 1) return;   // só uma loja ativa
   // Reset state so next loja starts fresh
   filter   = 'todos';
-  setor    = 'todos';
+  setor    = 'todos'; setorOk = false;
   cache    = {};
   funcs    = [];
   lojaId   = null;
@@ -114,6 +128,153 @@ async function loadMonth() {
 
 // ── Name display helper ─────────────────────
 const capFirst = s => s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : s;
+
+// ── Visões: Semana · Mês · Lista ───────────
+const DIAS_EXT = ['domingo','segunda-feira','terça-feira','quarta-feira','quinta-feira','sexta-feira','sábado'];
+const hh = t => { const [h, mi] = t.split(':'); return mi === '00' ? `${+h}h` : `${+h}:${mi}`; };
+function tempos(time) {                       // "07:30–15:50" → ["7:30","15:50"]
+  const p = String(time).split(/[–-]/);
+  return p.length === 2 && /^\d{1,2}:\d{2}$/.test(p[0].trim()) && /^\d{1,2}:\d{2}$/.test(p[1].trim()) ? [hh(p[0].trim()), hh(p[1].trim())] : null;
+}
+const primeiro = f => capFirst(f.label.split(' ')[0]);
+const ausInfo = tipo => AUSENCIAS.find(x => x.key === tipo) || { icon:'📋', bg:'#f1f5f9', text:'#475569', border:'#e2e8f0', label: tipo };
+const esc = t => String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+
+function abas(v) {
+  const ic = {
+    semana: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg>',
+    mes:    '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
+    lista:  '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>'
+  };
+  const it = [['semana','Semana'],['mes','Mês'],['lista','Lista']];
+  return `<div class="vw-tabs" role="tablist" aria-label="Como ver a escala">
+    <span class="vw-tabs__lbl">Ver por</span>
+    ${it.map(([k,n]) => `<button role="tab" aria-selected="${v===k}" class="vw-tab${v===k?' vw-tab--on':''}" onclick="setVisao('${k}')">${ic[k]}<span>${n}</span></button>`).join('')}
+  </div>`;
+}
+
+function celulaSemana(d, f, days, dim) {
+  if (d < 1 || d > dim) return '<td class="sw-c sw-c--fora"></td>';
+  const dd = days[d] || {};
+  const sh = (dd.shifts || []).filter(x => x.key === f.key);
+  const fo = (dd.folgam || []).includes(f.key);
+  const au = (dd.ausencias || []).filter(x => x.key === f.key);
+  let inner = '<span class="sw-vazio">–</span>', cls = '';
+  if (au.length) { const a = ausInfo(au[0].tipo); inner = `<span class="sw-aus" title="${esc(a.label)}">${a.icon}<small>${esc(a.label)}</small></span>`; cls = ' sw-c--aus'; }
+  else if (fo)   { inner = '<span class="sw-folga">FOLGA</span>'; cls = ' sw-c--folga'; }
+  else if (sh.length) {
+    inner = sh.map(x => { const t = tempos(x.time); return t ? `<span class="sw-t"><b>${t[0]}</b><i>${t[1]}</i></span>` : `<span class="sw-t sw-t--raw">${esc(x.time)}</span>`; }).join('');
+    cls = ' sw-c--turno';
+  }
+  return `<td class="sw-c${cls}" ${cls.includes('turno') ? `style="--c-bg:${f.bg};--c-tx:${f.text};--c-bd:${f.border}"` : ''} onclick="abrirDia(${d})">${inner}</td>`;
+}
+
+function viewSemana(ctx) {
+  const { days, dim, fw, today, pessoas, y, m } = ctx;
+  const total = Math.ceil((fw + dim) / 7);
+  if (semana === null) semana = today > 0 ? Math.floor((fw + today - 1) / 7) : 0;
+  semana = Math.max(0, Math.min(total - 1, semana));
+  const ini = semana * 7 - fw + 1, fimD = ini + 6;
+  const ds = [...Array(7)].map((_, i) => ini + i);
+  const mm = MONTHS[m].slice(0, 3).toLowerCase();
+  const a = Math.max(1, ini), b = Math.min(dim, fimD);
+  const nomes = pessoas.map(primeiro);
+  const dup = n => nomes.filter(x => x === n).length > 1;
+  const linhas = pessoas.map(f => {
+    let folgasSem = 0;
+    ds.forEach(d => { if (d >= 1 && d <= dim) { const dd = days[d] || {}; if ((dd.folgam || []).includes(f.key) || (dd.ausencias || []).some(x => x.key === f.key)) folgasSem++; } });
+    const nm = dup(primeiro(f)) ? f.label.split(' ').slice(0, 2).map(capFirst).join(' ') : primeiro(f);
+    return `<tr><th scope="row" class="sw-n"><span class="sw-dot" style="background:${f.bg};border-color:${f.border}"></span>${esc(nm)}</th>
+      ${ds.map(d => celulaSemana(d, f, days, dim)).join('')}
+      <td class="sw-f" title="Folgas nesta semana">${folgasSem}</td></tr>`;
+  }).join('');
+  return `<div class="vw vw-semana">
+    <div class="sw-nav">
+      <button class="sw-nav__b" onclick="setSemana(${semana-1})" ${semana===0?'disabled':''} aria-label="Semana anterior">‹</button>
+      <div class="sw-nav__t"><b>Semana ${semana+1} de ${total}</b><span>${a}${b!==a?`–${b}`:''} de ${MONTHS[m].toLowerCase()}</span></div>
+      <button class="sw-nav__b" onclick="setSemana(${semana+1})" ${semana===total-1?'disabled':''} aria-label="Próxima semana">›</button>
+    </div>
+    ${pessoas.length ? `<div class="sw-wrap"><table class="sw">
+      <thead><tr><th class="sw-n sw-n--h">Funcionário</th>
+        ${ds.map((d,i) => `<th class="sw-h${d===today?' sw-h--hoje':''}${(i===0||i===6)?' sw-h--we':''}${(d>=1&&d<=dim&&days[d]?.type==='holiday')?' sw-h--hol':''}">${WDAYS[i]}<b>${d>=1&&d<=dim?d:''}</b></th>`).join('')}
+        <th class="sw-h sw-h--f" title="Folgas na semana">Folgas</th></tr></thead>
+      <tbody>${linhas}</tbody></table></div>
+      <p class="vw-dica">Toque em um dia para ver todos os detalhes.</p>` : '<p class="vw-dica">Ninguém neste setor nesta escala.</p>'}
+  </div>`;
+}
+
+function viewLista(ctx) {
+  const { days, dim, fw, today, y, m, inSetor, isF, filter } = ctx;
+  let out = '';
+  for (let d = 1; d <= dim; d++) {
+    const dd = days[d] || {}, dow = (fw + d - 1) % 7;
+    const sh = (dd.shifts || []).filter(s => isF ? s.key === filter : inSetor(s.key));
+    const fo = (dd.folgam || []).filter(k => isF ? k === filter : inSetor(k));
+    const au = (dd.ausencias || []).filter(x => isF ? x.key === filter : inSetor(x.key));
+    const itens = sh.map(s => { const f = fByKey(s.key); return `<div class="ls-i" style="background:${f.bg};color:${f.text};border-color:${f.border}"><b>${esc(primeiro(f))}</b><span>${esc(s.time)}</span></div>`; })
+      .concat(fo.map(k => `<div class="ls-i ls-i--folga"><b>${esc(primeiro(fByKey(k)))}</b><span>Folga</span></div>`))
+      .concat(au.map(x => { const a = ausInfo(x.tipo); return `<div class="ls-i" style="background:${a.bg};color:${a.text};border-color:${a.border}"><b>${esc(primeiro(fByKey(x.key)))}</b><span>${a.icon} ${esc(a.label)}</span></div>`; }));
+    out += `<button class="ls-d${d===today?' ls-d--hoje':''}${today>0&&d<today?' ls-d--passou':''}${dd.type==='holiday'?' ls-d--hol':''}" id="ls-${d}" onclick="abrirDia(${d})">
+      <div class="ls-d__data"><b>${d}</b><span>${WDAYS[dow]}</span></div>
+      <div class="ls-d__corpo">${dd.type==='holiday'?`<div class="ls-hol">🎉 ${esc(dd.label||'Feriado')}</div>`:''}${itens.length ? `<div class="ls-itens">${itens.join('')}</div>` : '<div class="ls-vazio">Sem ninguém escalado</div>'}</div>
+    </button>`;
+  }
+  return `<div class="vw vw-lista">${out}</div><p class="vw-dica">Toque em um dia para ver todos os detalhes.</p>`;
+}
+
+// Folha de detalhes do dia (substitui a "expansão" que cortava informações no celular)
+window.abrirDia = d => {
+  if (!diaCtx) return;
+  const { days, y, m, fw, inSetor, isF, filter, setor } = diaCtx;
+  const dd = days[d] || {}, dow = new Date(y, m, d).getDay();
+  const sh = (dd.shifts || []).filter(s => isF ? s.key === filter : inSetor(s.key));
+  const fo = (dd.folgam || []).filter(k => isF ? k === filter : inSetor(k));
+  const au = (dd.ausencias || []).filter(x => isF ? x.key === filter : inSetor(x.key));
+  const dur = time => { const p = String(time).match(/(\d{1,2}):(\d{2})\D+(\d{1,2}):(\d{2})/); if (!p) return ''; let mi = (+p[3]*60 + +p[4]) - (+p[1]*60 + +p[2]); if (mi <= 0) mi += 1440; return `${Math.floor(mi/60)}h${mi%60 ? String(mi%60).padStart(2,'0') : ''}`; };
+  const linha = (f, dir, extra) => `<div class="ds-p"><span class="ds-dot" style="background:${f.bg};border-color:${f.border}"></span><div class="ds-p__n">${esc(f.label.split(' ').map(capFirst).join(' '))}<small>${esc(setorDe(f))}</small></div><div class="ds-p__t">${dir}${extra||''}</div></div>`;
+  let body = '';
+  if (dd.type === 'holiday') body += `<div class="ds-hol">🎉 ${esc(dd.label || 'Feriado')}</div>`;
+  body += sh.length ? `<div class="ds-sec">Trabalham (${sh.length})</div>` + sh.map(s => linha(fByKey(s.key), `<b>${esc(s.time)}</b>`, dur(s.time) ? `<small>${dur(s.time)}</small>` : '')).join('') : '';
+  body += fo.length ? `<div class="ds-sec ds-sec--folga">De folga (${fo.length})</div>` + fo.map(k => linha(fByKey(k), '<b class="ds-folga">Folga</b>')).join('') : '';
+  body += au.length ? `<div class="ds-sec">Ausências (${au.length})</div>` + au.map(x => { const a = ausInfo(x.tipo); return linha(fByKey(x.key), `<b>${a.icon} ${esc(a.label)}</b>`); }).join('') : '';
+  if (!sh.length && !fo.length && !au.length) body += '<p class="ds-vazio">Ninguém escalado neste dia.</p>';
+  let el = document.getElementById('dia-sheet');
+  if (!el) { el = document.createElement('div'); el.id = 'dia-sheet'; el.className = 'ds-ov'; el.onclick = e => { if (e.target === el) fecharDia(); }; document.body.appendChild(el); }
+  el.innerHTML = `<div class="ds" role="dialog" aria-modal="true" aria-label="Detalhes do dia ${d}">
+    <div class="ds-grab"></div>
+    <div class="ds-head"><div><b>${DIAS_EXT[dow][0].toUpperCase()+DIAS_EXT[dow].slice(1)}, ${d}</b><span>${MONTHS[m]} ${y}${!isF && setor !== 'todos' ? ' · setor ' + esc(setor) : ''}</span></div>
+      <button class="ds-x" onclick="fecharDia()" aria-label="Fechar">✕</button></div>
+    <div class="ds-body">${body}</div></div>`;
+  el.style.display = 'flex'; document.body.classList.add('ds-aberto');
+};
+window.fecharDia = () => { const el = document.getElementById('dia-sheet'); if (el) el.style.display = 'none'; document.body.classList.remove('ds-aberto'); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape') window.fecharDia(); });
+
+window.setVisao = v => { visao = v; prefSet('lr_visao', v); try { sessionStorage.setItem('lr_visao', v); } catch(e) {} cache = cache; render(); };
+window.setSemana = i => { semana = i; render(); };
+
+// avisos: "vire o celular" e "há mais de uma visão"
+function dicaVisoes(main) {
+  let jaVi = false; try { jaVi = !!sessionStorage.getItem('lr_dica_visoes') || (prefOk() && !!localStorage.getItem('lr_dica_visoes')); } catch(e) {}
+  if (jaVi || document.getElementById('dica-visoes')) return;
+  const d = document.createElement('div'); d.id = 'dica-visoes'; d.className = 'dica'; d.setAttribute('role', 'note');
+  d.innerHTML = '<span class="dica__i">💡</span><span><b>Novidade:</b> você pode ver a escala de 3 jeitos — <b>Semana</b>, <b>Mês</b> ou <b>Lista</b>. Toque nas abas acima para trocar.</span><button type="button" aria-label="Entendi">Entendi</button>';
+  d.querySelector('button').onclick = () => { d.remove(); try { sessionStorage.setItem('lr_dica_visoes','1'); if (prefOk()) localStorage.setItem('lr_dica_visoes','1'); } catch(e) {} };
+  const tabs = main.querySelector('.vw-tabs'); if (tabs) tabs.after(d);
+}
+(function dicaGirar() {
+  const mq = window.matchMedia('(orientation: landscape) and (max-height: 520px)');
+  const upd = () => {
+    let el = document.getElementById('dica-girar');
+    if (mq.matches && !sessionStorage.getItem('lr_girar_off')) {
+      if (!el) { el = document.createElement('div'); el.id = 'dica-girar'; el.className = 'dica-girar'; el.setAttribute('role', 'status');
+        el.innerHTML = '<span class="dica-girar__ic">⟳</span><span>Vire o celular para a <b>vertical</b> para ver melhor.</span><button type="button" aria-label="Fechar aviso">✕</button>';
+        el.querySelector('button').onclick = () => { try { sessionStorage.setItem('lr_girar_off','1'); } catch(e) {} el.remove(); };
+        document.body.appendChild(el); }
+    } else if (el) el.remove();
+  };
+  (mq.addEventListener ? mq.addEventListener('change', upd) : mq.addListener(upd)); window.addEventListener('load', upd);
+})();
 
 // ── Render ──────────────────────────────────
 async function render() {
@@ -163,9 +324,21 @@ async function render() {
   if (setor !== 'todos' && !setores.includes(setor)) setor = 'todos';
   // Sem opção "Todos": o colaborador sempre vê um setor (o primeiro, se ainda não escolheu)
   if (setores.length > 1 && setor === 'todos') setor = setores[0];
+  if (setores.length > 1 && setor !== 'todos' && !setores.includes(setor)) setorOk = false;
+  // Primeira vez: pergunta o setor antes de mostrar a escala (evita ver a escala de outro setor sem querer)
+  if (setores.length > 1 && !setorOk) {
+    const cnt = n => allVis.filter(f => setorDe(f) === n).length;
+    main.innerHTML = `<div class="setor-ask" role="group" aria-label="Escolha seu setor">
+      <div class="setor-ask__t">Qual é o seu setor?</div>
+      <p class="setor-ask__p">Toque no seu setor para ver só a escala de quem trabalha com você.<br>Dá para trocar depois, quando quiser.</p>
+      <div class="setor-ask__btns">${setores.map(n=>`<button class="setor-ask__btn" onclick="setSetor(${JSON.stringify(n).replace(/"/g,'&quot;')})">${setorIcone(n)}<span>${n}</span><small>${cnt(n)} ${cnt(n)===1?'pessoa':'pessoas'}</small></button>`).join('')}</div>
+    </div>`;
+    return;
+  }
   const inSetor = k => setor === 'todos' || setorDe(funcs.find(f=>f.key===k)) === setor;
   const visFuncs = allVis.filter(f => setor === 'todos' || setorDe(f) === setor);
 
+  if (!visao) visao = visaoSalva() || visaoPadrao();
   let h = '';
 
   // Stats row
@@ -253,6 +426,13 @@ async function render() {
         </div>` : ''}
     </div>`;
   }
+
+  // Visões (Semana / Mês / Lista) — a do Mês continua no HTML sempre (é ela que a impressão usa)
+  const pessoasVw = isF ? [aFund] : visFuncs;
+  diaCtx = { days, y, m, fw, dim, inSetor, isF, filter, setor };
+  h += abas(visao);
+  if (visao === 'semana') h += viewSemana({ days, dim, fw, today, pessoas: pessoasVw, y, m });
+  if (visao === 'lista')  h += viewLista({ days, dim, fw, today, y, m, inSetor, isF, filter });
 
   // Calendar
   h += `<div class="print-header">
@@ -347,13 +527,20 @@ async function render() {
   </div>`;
 
   main.innerHTML = h;
+  main.dataset.visao = visao;
+  dicaVisoes(main);
+  if (visao === 'lista' && today > 0 && !main._rolou) { main._rolou = true; setTimeout(() => document.getElementById('ls-' + today)?.scrollIntoView({ block: 'center' }), 60); }
+  // quantidade máxima de itens em um dia: o CSS de impressão usa para caber tudo em 1 folha
+  const calEl = main.querySelector('.calendar');
+  if (calEl) calEl.dataset.rows = Math.ceil((fw + dim) / 7);
+  if (calEl) calEl.dataset.pmax = Math.max(0, ...[...calEl.querySelectorAll('.cal-day')].map(c => c.querySelectorAll('.chip,.off-badge,.ausencia-badge,.off-hero').length));
 }
 
 // ── Controls ────────────────────────────────
 window.setFilter = key => { filter=key; cache={}; render(); };
 window.setSetor  = v => {
-  setor = v; filter = 'todos';
-  prefSet('lr_setor_'+lojaId, v);
+  setor = v; filter = 'todos'; setorOk = true;
+  setorGuardar(lojaId, v);
   render();
 };
 
@@ -383,6 +570,10 @@ function setupDayTap() {
 
   document.addEventListener('click', e => {
     const cell = e.target.closest('.cal-day:not(.cal-day--empty)');
+    if (cell && window.matchMedia('(max-width: 900px)').matches) {
+      const n = parseInt(cell.querySelector('.cal-day__num')?.textContent, 10);
+      if (n) { window.abrirDia(n); return; }
+    }
 
     // Tapped outside calendar — collapse
     if (!cell) {
@@ -414,11 +605,10 @@ buildSelector();
 {
   const q = new URLSearchParams(location.search).get('loja');
   if (LOJAS.some(l => l.id === q)) selectStore(q);
+  else if (LOJAS.length === 1) selectStore(LOJAS[0].id);      // só há uma loja ativa: não precisa escolher
+  if (LOJAS.length === 1) document.querySelectorAll('.ha-btn--store').forEach(b => b.style.display = 'none');
 }
 // Always start at store selector — user must choose each visit
 
 
-// Service worker (abre mais rápido e permite instalar na tela inicial)
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
-}
+// Service worker: registrado em js/pwa.js (com aviso de versão nova)

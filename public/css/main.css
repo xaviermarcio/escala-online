@@ -231,3 +231,12 @@ img, svg { display: block; }
 ::-webkit-scrollbar { width: 5px; height: 5px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--n300); border-radius: 3px; }
+
+/* aviso de nova versão (PWA) */
+.update-bar{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:9500;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;
+  max-width:560px;margin:0 auto;padding:12px 14px;border-radius:14px;background:#0f172a;color:#e2e8f0;font-size:.875rem;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+.update-bar span{flex:1 1 220px;line-height:1.4}
+.update-bar button{min-height:44px;padding:0 16px;border-radius:10px;border:0;font:inherit;font-weight:800;cursor:pointer;background:#16a34a;color:#fff}
+.update-bar .update-bar__later{background:transparent;color:#cbd5e1;border:1.5px solid #475569}
+.is-admin .update-bar{bottom:calc(72px + env(safe-area-inset-bottom))}
+@media (min-width:901px){.is-admin .update-bar{bottom:16px}}

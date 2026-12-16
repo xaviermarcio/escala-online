@@ -275,6 +275,33 @@ https://larose-escala.firebaseapp.com/*
 
 ---
 
+## ⏱ Horários, turnos e avisos em tempo real
+
+- **Horário manual** (popup ao escolher a pessoa e modal do dia): aceita `8:00-16:20`, `0800 1620`, `8h às 16h20`, texto colado. O sistema mostra a duração na hora e grava sempre como `HH:MM–HH:MM` (mesmo formato de antes — nenhum dado antigo muda).
+- **Turnos**: botão **⚙ Gerenciar** (criar, renomear, editar horário, duplicar, excluir com confirmação). Excluir um turno não altera dias já montados (a escala guarda o horário, não uma referência ao turno).
+- **Avisos** (não travam nada): horário não reconhecido, jornada > 10h, turnos sobrepostos no mesmo dia, descanso < 11h entre dias, regra 5x2. Aparecem em aviso na hora, ⚠ no calendário e no contador de alertas. Código em `js/horario.js` (leitura/validação) e `avisosTurno` / `runCltChecks` em `js/admin.js`.
+
+## 🖨 Impressão / PDF
+
+`css/print.css` (carregado só na impressão): **A4 paisagem, 1 folha**, em admin e painel público. A fonte se ajusta ao maior número de itens por dia (`data-pmax`) e há um último recurso para meses de 6 semanas muito cheios (`data-rows`).
+
+## 📲 PWA e atualização segura
+
+- `sw.js`: rede primeiro (cache só como reserva offline) e **versionado** — `VERSION` no topo. **A cada deploy, mude `VERSION`** (ex.: `2026-12-20.1`).
+- Versão nova: aparece o aviso **"Nova versão disponível → Atualizar agora"** (`js/pwa.js`); a página nunca recarrega sozinha no meio de uma edição.
+- `firebase.json`: HTML, JSON, JS e CSS com `Cache-Control: no-cache`. Ícones PNG 192/512/maskable + apple-touch-icon.
+
+## 🏬 Loja desligada (Itapoã Parque) e links por setor
+
+- `js/firebase-config.js`: a Loja 2 tem `ativa:false` — some do painel público e do admin, **sem apagar nenhum dado** do Firestore. Para reativar, troque para `ativa:true`.
+- Com uma loja só, o painel público abre direto nela e o admin não mostra abas de loja.
+- Painel público: na primeira visita o colaborador escolhe o **setor** e vê só a escala dele (lembrado neste aparelho se permitir cookies de preferência).
+- Link por setor: `index.html?loja=loja1&setor=Cozinha` abre já no setor certo. Em **Compartilhar link da escala** há um link (e botão de WhatsApp) para cada setor.
+
+## 👀 Visões do funcionário (Semana · Mês · Lista)
+
+Painel público: abas **Semana** (padrão no celular: pessoas × dias, com folgas da semana), **Mês** (calendário) e **Lista** (dia a dia). Tocar em um dia abre uma folha com **todos** os detalhes (nome completo, horário, duração, folgas, ausências). Há aviso de "mais de uma visão" (uma vez) e aviso para virar o celular para a vertical quando está deitado. A visão fica lembrada se o colaborador permitir cookies de preferência. A impressão continua usando o calendário do mês em 1 folha.
+
 ## 🧩 Setores
 
 Cada funcionário tem um campo `setor` (texto). Os padrões são **Operador, Reposição e Cozinha** (`public/js/setores.js`); novos setores nascem em **Equipe → Setor → ➕ Novo setor…**. Quem não tem setor aparece como **Geral**.

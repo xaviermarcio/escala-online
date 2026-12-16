@@ -141,7 +141,4 @@ if (appScreen) {
   if (appScreen.style.display === 'block') { w.disconnect(); quandoLiberado(); }
 }
 
-// ── Service worker (abre mais rápido e permite instalar) ──
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
-}
+// Service worker: registrado em js/pwa.js (com aviso de versão nova)
