@@ -87,3 +87,34 @@
   .editor:has([data-rows="6"][data-pmax="13"]), .editor:has([data-rows="6"][data-pmax="14"]), .editor:has([data-rows="6"][data-pmax="15"]), .editor:has([data-rows="6"][data-pmax="16"]),
   .page:has([data-rows="6"][data-pmax="13"]), .page:has([data-rows="6"][data-pmax="14"]), .page:has([data-rows="6"][data-pmax="15"]), .page:has([data-rows="6"][data-pmax="16"]) { zoom: .8; }
 }
+
+/* ═══ v3 — a grade ocupa a FOLHA TODA (linhas iguais), com fonte maior quando há poucos itens ═══ */
+@media print {
+  .editor, .page { zoom: 1 !important; }
+  .cal-grid, .calendar { height: 158mm !important; grid-template-rows: auto repeat(var(--rows, 5), minmax(0, 1fr)) !important; align-content: stretch; }
+  .calendar { grid-template-rows: auto repeat(var(--rows, 5), minmax(0, 1fr)) !important; }
+  [data-rows="4"] { --rows: 4; } [data-rows="5"] { --rows: 5; } [data-rows="6"] { --rows: 6; }
+  .cal-cell:not(.cal-cell--empty), .cal-day:not(.cal-day--empty) { display: flex !important; flex-direction: column !important; padding: 2px 4px 3px !important; }
+  .cal-cell__num, .cal-day__num, .hol-tag, .hol-label { flex: 0 0 auto !important; }
+  .cal-cell__num-val { font-size: 9pt !important; }
+  .cal-day__num { font-size: 9pt !important; }
+  /* itens se esticam para preencher a altura da linha (até um limite) */
+  .cal-chip, .cal-off, .cal-ausencia, .chip, .off-badge, .ausencia-badge { flex: 1 1 0 !important; max-height: 8mm; min-height: 0 !important; margin: 0 0 1.2px !important; align-items: center; }
+  .cal-chip__name, .cal-off__full, .chip__n { font-weight: 800 !important; }
+  .print-header-admin, .print-header { margin-bottom: 4px !important; }
+  .print-header-admin__title, .print-header__title { font-size: 15pt !important; }
+  .print-header-admin__sub, .print-header__sub { font-size: 9pt !important; }
+  /* fontes por quantidade máxima de itens em um dia */
+  [data-pmax="0"], [data-pmax="1"], [data-pmax="2"], [data-pmax="3"] { --pz: 1.45; }
+  [data-pmax="4"] { --pz: 1.3; }
+  [data-pmax="5"], [data-pmax="6"] { --pz: 1.15; }
+  [data-pmax="7"], [data-pmax="8"] { --pz: 1; }
+  [data-pmax="9"] { --pz: .9; }
+  [data-pmax="10"], [data-pmax="11"], [data-pmax="12"] { --pz: .78; }
+  [data-pmax="13"], [data-pmax="14"], [data-pmax="15"], [data-pmax="16"] { --pz: .7; }
+  [data-pmax="10"] .cal-chip, [data-pmax="11"] .cal-chip, [data-pmax="12"] .cal-chip, [data-pmax="13"] .cal-chip, [data-pmax="14"] .cal-chip { max-height: none; }
+}
+@media print and (min-width: 1px) { [data-pmax="10"], [data-pmax="11"], [data-pmax="12"], [data-pmax="13"], [data-pmax="14"] { height: 150mm !important; } }
+@media print { .mw-tabs, .mw, #mw, .cs-ov, .m-bar, .update-bar { display: none !important; } .cal-grid, .calendar { height: 152mm !important; } }
+@media print { .cal-grid, .calendar { height: 164mm !important; } [data-pmax="10"], [data-pmax="11"], [data-pmax="12"], [data-pmax="13"], [data-pmax="14"] { height: 156mm !important; } }
+@media print { .cal-grid, .calendar { height: 156mm !important; } [data-pmax="10"], [data-pmax="11"], [data-pmax="12"], [data-pmax="13"], [data-pmax="14"] { height: 150mm !important; } }

@@ -300,7 +300,7 @@ https://larose-escala.firebaseapp.com/*
 
 ## 👀 Visões do funcionário (Semana · Mês · Lista)
 
-Painel público: abas **Semana** (padrão no celular: pessoas × dias, com folgas da semana), **Mês** (calendário) e **Lista** (dia a dia). Tocar em um dia abre uma folha com **todos** os detalhes (nome completo, horário, duração, folgas, ausências). Há aviso de "mais de uma visão" (uma vez) e aviso para virar o celular para a vertical quando está deitado. A visão fica lembrada se o colaborador permitir cookies de preferência. A impressão continua usando o calendário do mês em 1 folha.
+Painel público: abas **Semana** (pessoas × dias, com folgas da semana), **Mês** (calendário — sempre a visão inicial) e **Lista** (dia a dia). Tocar em um dia abre uma folha com **todos** os detalhes (nome completo, horário, duração, folgas, ausências). Há aviso de "mais de uma visão" (uma vez) e aviso para virar o celular para a vertical quando está deitado. A impressão continua usando o calendário do mês em 1 folha.
 
 ## 📱 Admin no celular: editor por semana
 

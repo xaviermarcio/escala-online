@@ -37,7 +37,6 @@ const visaoPadrao = () => (window.matchMedia('(max-width: 700px)').matches ? 'se
 const visaoSalva = () => { const v = prefGet('lr_visao') || (() => { try { return sessionStorage.getItem('lr_visao'); } catch(e) { return null; } })(); return ['semana','mes','lista'].includes(v) ? v : null; };
 const paramSetor = new URLSearchParams(location.search).get('setor');
 window.addEventListener('lgpd:change', () => {          // acabou de aceitar → grava a escolha atual
-  if (visao) prefSet('lr_visao', visao);
   if (lojaId) { prefSet('lr_loja', lojaId); prefSet('lr_setor_'+lojaId, setor); }
 });
 
@@ -250,7 +249,7 @@ window.abrirDia = d => {
 window.fecharDia = () => { const el = document.getElementById('dia-sheet'); if (el) el.style.display = 'none'; document.body.classList.remove('ds-aberto'); };
 document.addEventListener('keydown', e => { if (e.key === 'Escape') window.fecharDia(); });
 
-window.setVisao = v => { esconderDica(); visao = v; prefSet('lr_visao', v); try { sessionStorage.setItem('lr_visao', v); } catch(e) {} cache = cache; render(); };
+window.setVisao = v => { esconderDica(); visao = v; render(); };   // vale só nesta visita
 window.setSemana = i => { semana = i; render(); };
 
 // avisos: "vire o celular" e "há mais de uma visão"
@@ -342,7 +341,7 @@ async function render() {
   const inSetor = k => setor === 'todos' || setorDe(funcs.find(f=>f.key===k)) === setor;
   const visFuncs = allVis.filter(f => setor === 'todos' || setorDe(f) === setor);
 
-  if (!visao) visao = visaoSalva() || visaoPadrao();
+  if (!visao) visao = 'mes';   // sempre abre no calendário do mês; Semana/Lista só se o colaborador escolher
   let h = '';
 
   // Stats row
