@@ -681,3 +681,36 @@ body.ds-aberto{overflow:hidden}
 .sw-t{font-size:.6875rem;padding:3px 0}.sw-n{width:22%}.sw-c{padding:3px 2px!important}
 .sw-t--raw{font-size:.5rem}
 @media (max-width:360px){.sw-t{font-size:.625rem}.sw-n{font-size:.75rem}}
+
+
+/* Popup do dia: centralizado, cresce a partir do dia tocado, letra grande */
+.ds-ov{align-items:center;padding:16px}
+.ds{width:100%;max-width:440px;max-height:86vh;border-radius:22px;padding:0 18px 20px;box-shadow:0 24px 60px rgba(0,0,0,.4);animation:ds-cresce .26s cubic-bezier(.2,.8,.2,1)}
+@keyframes ds-cresce{from{opacity:.2;transform:translate(var(--ox,0),var(--oy,0)) scale(.18)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.ds{animation:none}}
+.ds-grab{display:none}
+.ds-head{padding:14px 0 12px}.ds-head b{font-size:1.5rem}.ds-head span{font-size:.9375rem}
+.ds-sec{font-size:.8125rem;margin:16px 0 4px}
+.ds-p{padding:13px 0;gap:12px}.ds-dot{flex-basis:18px;height:18px}
+.ds-p__n{font-size:1.25rem}.ds-p__n small{font-size:.8125rem}
+.ds-p__t{font-size:1.25rem}.ds-p__t small{font-size:.8125rem}
+.ds-hol{font-size:1rem;padding:10px 14px}
+/* Celular em pé: nomes inteiros e horário visível em cada dia (sem "…") */
+@media (max-width:640px) and (orientation:portrait){
+  .calendar{gap:3px}
+  .cal-day{height:auto;min-height:70px;overflow:visible;padding:4px 3px}
+  .cal-day .chip{display:block;white-space:normal;padding:2px 3px;margin-bottom:3px;line-height:1.15;text-align:center}
+  .cal-day .chip__n{display:block;white-space:normal;overflow:visible;text-overflow:clip;font-size:.625rem;font-weight:800;word-break:break-word}
+  .cal-day .chip__t{display:block!important;font-size:.5625rem!important;font-weight:700;white-space:normal;line-height:1.1}
+  .cal-day .off-badge,.cal-day .ausencia-badge{white-space:normal;font-size:.5625rem;line-height:1.15;padding:2px 3px;word-break:break-word}
+  .cal-day .hol-label{font-size:.5rem;white-space:normal;line-height:1.1}
+}
+.cal-sum{display:none!important}
+@media (max-width:640px) and (orientation:portrait){
+  .calendar{gap:2px}
+  .cal-day{padding:3px 1px}
+  .cal-day__num{padding-left:3px}
+  .cal-day .chip{padding:2px 1px;border-width:1px}
+  .cal-day .chip__n{font-size:.5625rem;letter-spacing:-.02em;word-break:normal;overflow-wrap:break-word}
+  .cal-day .chip__t{font-size:.5rem!important;letter-spacing:-.03em}
+}

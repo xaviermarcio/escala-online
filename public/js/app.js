@@ -245,6 +245,11 @@ window.abrirDia = d => {
       <button class="ds-x" onclick="fecharDia()" aria-label="Fechar">✕</button></div>
     <div class="ds-body">${body}</div></div>`;
   el.style.display = 'flex'; document.body.classList.add('ds-aberto');
+  // o dia "cresce" a partir da célula tocada
+  const cel = [...document.querySelectorAll('.cal-day:not(.cal-day--empty)')].find(c => parseInt(c.querySelector('.cal-day__num')?.textContent, 10) === d)
+           || document.getElementById('ls-' + d) || document.querySelector('.sw-c[onclick="abrirDia(' + d + ')"]');
+  const card = el.querySelector('.ds');
+  if (cel && card) { const r = cel.getBoundingClientRect(); card.style.setProperty('--ox', (r.left + r.width/2 - innerWidth/2) + 'px'); card.style.setProperty('--oy', (r.top + r.height/2 - innerHeight/2) + 'px'); }
 };
 window.fecharDia = () => { const el = document.getElementById('dia-sheet'); if (el) el.style.display = 'none'; document.body.classList.remove('ds-aberto'); };
 document.addEventListener('keydown', e => { if (e.key === 'Escape') window.fecharDia(); });
@@ -508,6 +513,9 @@ async function render() {
         const aus=AUSENCIAS.find(x=>x.key===a.tipo)||{icon:'📋',bg:'#f1f5f9',text:'#475569',border:'#e2e8f0',label:a.tipo};
         h+=`<div class="ausencia-badge" style="background:${aus.bg};color:${aus.text};border-color:${aus.border}">${aus.icon} ${capFirst(f.label.split(' ')[0])}</div>`;
       });
+      // resumo para celular em pé: números grandes e legíveis; toque abre o detalhe
+      const nT=(dd.shifts||[]).filter(s=>inSetor(s.key)).length, nF=(dd.folgam||[]).filter(inSetor).length, nA=(dd.ausencias||[]).filter(a=>inSetor(a.key)).length;
+      if (nT||nF||nA) h += `<div class="cal-sum">${nT?`<span class="cs-t"><i></i>${nT}</span>`:''}${nF?`<span class="cs-f"><i></i>${nF}</span>`:''}${nA?`<span class="cs-a"><i></i>${nA}</span>`:''}</div>`;
     }
     h += `</div>`;
   }

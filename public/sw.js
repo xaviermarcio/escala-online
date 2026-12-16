@@ -7,7 +7,7 @@
 //    disponível → Atualizar" (js/pwa.js). Assim ninguém perde o que está fazendo.
 //  >>> A cada deploy, mude VERSION abaixo (ex.: 2026-12-20.1). <<<
 // ─────────────────────────────────────────────────────────────
-const VERSION = '2026-12-16.1';
+const VERSION = '2026-12-16.3';
 const CACHE = 'larose-escala-' + VERSION;
 const SHELL = [
   'index.html', 'admin.html', 'offline.html', 'privacidade.html',
