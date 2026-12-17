@@ -281,9 +281,26 @@ window.publishToggle = () => {
 };
 
 window.clearSchedule = async () => {
-  if (!confirm(`Apagar TODA a escala de ${ML[vM]} ${vY} (${lojaInfo().nome})?\n\nIsso não pode ser desfeito.`)) return;
+  const soSetor = setorAdmin !== 'todos';
+  const msg = soSetor
+    ? `Apagar a escala do setor ${setorAdmin} em ${ML[vM]} ${vY}?\n\nOs outros setores NÃO serão alterados. Isso não pode ser desfeito.`
+    : `Apagar TODA a escala de ${ML[vM]} ${vY} (${lojaInfo().nome}), de TODOS os setores?\n\nIsso não pode ser desfeito.`;
+  if (!confirm(msg)) return;
   const key = mKey(vY,vM);
   try {
+    if (soSetor) {
+      const meu = k => setorDe(fByKey(k)) === setorAdmin;
+      Object.keys(sched).forEach(d => {
+        const x = sched[d]; if (!x) return;
+        x.shifts = (x.shifts||[]).filter(t => !meu(t.key));
+        x.folgam = (x.folgam||[]).filter(k => !meu(k));
+        if (x.ausencias) x.ausencias = x.ausencias.filter(t => !meu(t.key));
+        if (!x.type && !x.shifts.length && !x.folgam.length && !(x.ausencias||[]).length) delete sched[d];
+      });
+      autoSave(); renderEditor(); renderSidebar(); runCltChecks();
+      toast(`Setor ${setorAdmin} limpo`, 'ok');
+      return;
+    }
     await deleteDoc(doc(db, col(lojaId), key));
     sched={}; meta={}; schedSnap={};
     pubM.delete(key); draftM.delete(key);
@@ -481,7 +498,7 @@ window.abrirCelula = (d, key) => {
     <div class="cs-custom"><input class="input" id="cs-time" maxlength="30" autocomplete="off" inputmode="text" placeholder="Ex.: 8h às 16h20" aria-describedby="cs-prev"><button type="button" class="btn btn--primary" onclick="csCustom()">Aplicar</button></div>
     <div class="hora-prev" id="cs-prev" role="status" aria-live="polite"></div>
     <div class="cs-sec">2 · Folga ou ausência</div>
-    <div class="cs-grid cs-grid--aus"><button type="button" class="cs-b cs-b--folga${isF ? ' cs-b--on' : ''}" onclick="csFolga()"><b>⛱ Folga</b><span>dia de descanso</span></button>
+    <div class="cs-grid cs-grid--aus"><button type="button" class="cs-b cs-b--folga${isF ? ' cs-b--on' : ''}" onclick="csFolga()"><b>Folga</b><span>dia de descanso</span></button>
     ${AUSENCIAS.map(x => `<button type="button" class="cs-b${au && au.tipo === x.key ? ' cs-b--on' : ''}" onclick="csAus('${x.key}')"><b>${x.icon} ${mwEsc(x.label)}</b></button>`).join('')}</div>
     ${sh || isF || au ? '<button type="button" class="cs-limpar" onclick="csLimpar()">🗑 Limpar este dia (deixar vazio)</button>' : ''}
   </div>`;
@@ -522,7 +539,7 @@ window.csCustom = () => {
 window.addEventListener('resize', () => { syncMWClass(); renderMW(); });
 
 function runCltChecks() {
-  const alerts = [];
+  let alerts = [];
   marcas = {};
   const dim    = new Date(vY,vM+1,0).getDate();
   const weeks  = [];
@@ -533,6 +550,7 @@ function runCltChecks() {
     if (dow===0 || d===dim) { weeks.push([...week]); week=[]; }
   }
   funcs.forEach(f => {
+    const _ini = alerts.length;
     weeks.forEach((wk,wi) => {
       if (wk.length < 5) return;
       const worked   = wk.filter(d => (sched[d]?.shifts||[]).some(s => s.key===f.key)).length;
@@ -581,11 +599,14 @@ function runCltChecks() {
       if (worked) { sunStreak++; if (sunStreak > CLT.maxDomingosSeguidos) alerts.push({ type:'warn', msg:`${f.label} — ${sunStreak}º domingo seguido (dia ${d})`, day:d }); }
       else sunStreak = 0;
     }
+    for (let i = _ini; i < alerts.length; i++) alerts[i].setor = setorDe(f);
   });
+  // avisos só do setor que está sendo montado (no modo "Todos", mostra tudo agrupado)
+  if (setorAdmin !== 'todos') alerts = alerts.filter(a => a.setor === setorAdmin);
   const cont  = document.getElementById('clt-alerts');
   const badge = document.getElementById('clt-badge');
   if (!alerts.length) {
-    cont.innerHTML = '<div class="no-alerts">✓ Sem alertas CLT</div>';
+    cont.innerHTML = `<div class="no-alerts">✓ Sem alertas CLT${setorAdmin !== 'todos' ? ' — ' + setorAdmin : ''}</div>`;
     badge.className = 'badge badge--neutral'; badge.textContent = '✓ OK';
     aplicarMarcas();
     return;
@@ -593,12 +614,20 @@ function runCltChecks() {
   const hasErr = alerts.some(a => a.type==='err');
   badge.className  = `badge ${hasErr ? 'badge--red' : 'badge--amber'}`;
   badge.textContent = `⚠ ${alerts.length}`;
-  cont.innerHTML = alerts.map(a =>
-    `<div class="clt-alert clt-alert--${a.type}" onclick="scrollToDay(${a.day})">
+  const item = a => `<div class="clt-alert clt-alert--${a.type}" onclick="scrollToDay(${a.day})">
       <span class="clt-alert__icon">${a.type==='err'?'●':'◐'}</span>
       <span>${a.msg}</span>
-    </div>`
-  ).join('');
+    </div>`;
+  const nomes = [...new Set(alerts.map(a => a.setor))];
+  // setor em edição primeiro
+  nomes.sort((a,b) => (b===setorAdmin) - (a===setorAdmin) || String(a).localeCompare(String(b),'pt'));
+  cont.innerHTML = nomes.length < 2 && setorAdmin === 'todos' && setoresDaEquipe().length < 2
+    ? alerts.map(item).join('')
+    : nomes.map(n => {
+        const lista = alerts.filter(a => a.setor === n);
+        const erro = lista.some(a => a.type==='err');
+        return `<div class="clt-setor"><div class="clt-setor__h${erro?' clt-setor__h--err':''}"><span class="clt-setor__ic">${setorIcone ? setorIcone(n) : ''}</span><b>${n}</b><em>${lista.length}</em></div>${lista.map(item).join('')}</div>`;
+      }).join('') + (setoresDaEquipe().filter(n => !nomes.includes(n)).length ? `<div class="clt-setor__ok">✓ Sem alertas: ${setoresDaEquipe().filter(n => !nomes.includes(n)).join(', ')}</div>` : '');
   aplicarMarcas();
 }
 window.scrollToDay = day => {
@@ -645,7 +674,7 @@ async function loadFerBanner() {
   </div>`;
 }
 window.applyFer = () => {
-  pendingFer.forEach(f => { const fd=parseInt(f.date.split('-')[2]); sched[fd]={type:'holiday',label:f.name}; });
+  pendingFer.forEach(f => { const fd=parseInt(f.date.split('-')[2]); sched[fd]={...(sched[fd]||{}),type:'holiday',label:f.name}; });
   pendingFer=[]; document.getElementById('fer-banner').innerHTML='';
   autoSave(); renderEditor(); renderSidebar(); runCltChecks(); toast('Feriados aplicados');
 };
@@ -778,7 +807,7 @@ const _renderEditorBase = () => {
     </span>`
   ).join('') +
   `<span style="display:inline-flex;align-items:center;gap:5px;font-size:.75rem;font-weight:600;margin-right:8px">
-    <span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:#ea580c"></span>⛱ Folga
+    <span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:#ea580c"></span>Folga
   </span>` +
   AUSENCIAS.map(a =>
     `<span style="display:inline-flex;align-items:center;gap:5px;font-size:.75rem;font-weight:600;margin-right:8px">
@@ -830,7 +859,7 @@ const _renderEditorBase = () => {
       if (!inSA(k)) return;
       const f=fByKey(k);
       inner += `<div class="cal-off">
-        <span class="cal-off__full">⛱FOLGA: ${f.label.split(' ')[0]}</span><span class="cal-off__ab">⛱${abrev(f)}</span>
+        <span class="cal-off__full">FOLGA: ${f.label.split(' ')[0]}</span><span class="cal-off__ab">F·${abrev(f)}</span>
         <button class="cal-chip__del" onclick="event.stopPropagation();removeFolga(${d},${i})">✕</button>
       </div>`;
     });
@@ -864,7 +893,7 @@ function renderSetorBar() {
     <button class="setor-pill ${setorAdmin==='todos'?'setor-pill--on':''}" onclick="setSetorAdmin('todos')">Todos <small>${funcs.length}</small></button>` +
     setores.map(n => `<button class="setor-pill ${setorAdmin===n?'setor-pill--on':''}" onclick="setSetorAdmin(${JSON.stringify(n).replace(/"/g,'&quot;')})">${setorIcone(n)} ${n} <small>${cont(n)}</small></button>`).join('');
 }
-window.setSetorAdmin = v => { setorAdmin = v; buildDragPanel(); renderEditor(); };
+window.setSetorAdmin = v => { setorAdmin = v; buildDragPanel(); renderEditor(); runCltChecks(); };
 
 // ── Drag panel ────────────────────────────────
 function isTouchDevice() { return ('ontouchstart' in window) || navigator.maxTouchPoints > 0; }
@@ -1118,9 +1147,10 @@ function renderHolFolgas(){
 }
 window.saveDay=()=>{
   if(!holEditDay)return; const isH=document.getElementById('htog').checked;
-  if(isH){sched[holEditDay]={type:'holiday',label:document.getElementById('hname').value.trim()||'Feriado'};}
-  else if(!modalDay.shifts.length&&!modalDay.folgam.length){delete sched[holEditDay];}
-  else{sched[holEditDay]={shifts:modalDay.shifts,folgam:modalDay.folgam};}
+  const atual=sched[holEditDay]||{};
+  if(isH){sched[holEditDay]={...atual,type:'holiday',label:document.getElementById('hname').value.trim()||'Feriado',shifts:modalDay.shifts,folgam:modalDay.folgam};}
+  else if(!modalDay.shifts.length&&!modalDay.folgam.length&&!(atual.ausencias||[]).length){delete sched[holEditDay];}
+  else{const n={...atual,shifts:modalDay.shifts,folgam:modalDay.folgam}; delete n.type; delete n.label; sched[holEditDay]=n;}
   closeHolModal(); autoSave(); renderEditor(); renderSidebar(); runCltChecks();
 };
 
@@ -1268,11 +1298,17 @@ window.confirmCopy=async()=>{
     const snap=await getDoc(doc(db,col(lojaId),selCopyKey));
     if(!snap.exists()){toast('Mês não encontrado');return;}
     const src=snap.data().days||{};
-    sched={};
+    const soSetor=setorAdmin!=='todos', meu=k=>setorDe(fByKey(k))===setorAdmin;
+    if(soSetor){ // mantém os outros setores como estão; troca só o setor selecionado
+      Object.keys(sched).forEach(d=>{const x=sched[d]; if(!x)return; x.shifts=(x.shifts||[]).filter(t=>!meu(t.key)); x.folgam=(x.folgam||[]).filter(k=>!meu(k));});
+    } else sched={};
     Object.entries(src).forEach(([d,data])=>{
-      sched[d]={type:data.type,label:data.label,shifts:(data.shifts||[]).map(s=>({key:s.key,time:s.time})),folgam:[...(data.folgam||[])]};
-      if(!sched[d].type)delete sched[d].type; if(!sched[d].label)delete sched[d].label;
+      const sh=(data.shifts||[]).filter(t=>!soSetor||meu(t.key)).map(t=>({key:t.key,time:t.time}));
+      const fo=(data.folgam||[]).filter(k=>!soSetor||meu(k));
+      const x=sched[d]||(sched[d]={}); x.shifts=[...(x.shifts||[]),...sh]; x.folgam=[...(x.folgam||[]),...fo];
+      if(data.type&&!x.type){x.type=data.type; x.label=data.label;}
     });
+    Object.keys(sched).forEach(d=>{const x=sched[d]; if(!x.type&&!x.shifts?.length&&!x.folgam?.length&&!(x.ausencias||[]).length)delete sched[d];});
     closeCopyModal(); autoSave(); renderEditor(); renderSidebar(); runCltChecks(); loadFerBanner();
     toast('Escala copiada! Ajuste as exceções e publique.');
   }catch(e){toast('Erro ao copiar.');}

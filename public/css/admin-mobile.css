@@ -342,3 +342,12 @@ body.one-loja .loja-tab{pointer-events:none;background:none!important;border:0!i
   .mw-tab small{display:none}.mw-tab{min-height:42px}
   .m-pub.btn--ghost{min-height:36px}
 }
+
+/* Avisos agrupados por setor */
+.clt-setor{margin-bottom:10px}
+.clt-setor__h{display:flex;align-items:center;gap:6px;padding:6px 8px;margin-bottom:4px;border-radius:8px;background:#f1f5f9;font-size:.75rem;color:#334155}
+.clt-setor__h b{flex:1;font-weight:800;letter-spacing:.02em}
+.clt-setor__h em{font-style:normal;font-weight:800;font-size:.6875rem;min-width:20px;text-align:center;padding:1px 6px;border-radius:999px;background:#fef3c7;color:#92400e}
+.clt-setor__h--err em{background:#fee2e2;color:#991b1b}
+.clt-setor__ic .ic{width:14px;height:14px;vertical-align:-2px}
+.clt-setor__ok{font-size:.75rem;color:#166534;padding:2px 4px}

@@ -234,7 +234,7 @@ window.abrirDia = d => {
   let body = '';
   if (dd.type === 'holiday') body += `<div class="ds-hol">🎉 ${esc(dd.label || 'Feriado')}</div>`;
   body += sh.length ? `<div class="ds-sec">Trabalham (${sh.length})</div>` + sh.map(s => linha(fByKey(s.key), `<b>${esc(s.time)}</b>`, dur(s.time) ? `<small>${dur(s.time)}</small>` : '')).join('') : '';
-  body += fo.length ? `<div class="ds-sec ds-sec--folga">De folga (${fo.length})</div>` + fo.map(k => linha(fByKey(k), '<b class="ds-folga">Folga</b>')).join('') : '';
+  body += fo.length ? `<div class="ds-folga-box"><div class="ds-folga-box__h">DE FOLGA <em>${fo.length}</em></div>` + fo.map(k => { const f = fByKey(k); return `<div class="ds-folga-row"><span class="ds-folga-row__n">${esc(f.label.split(' ').map(capFirst).join(' '))}<small>${esc(setorDe(f))}</small></span><span class="ds-folga-row__t">FOLGA</span></div>`; }).join('') + `</div>` : '';
   body += au.length ? `<div class="ds-sec">Ausências (${au.length})</div>` + au.map(x => { const a = ausInfo(x.tipo); return linha(fByKey(x.key), `<b>${a.icon} ${esc(a.label)}</b>`); }).join('') : '';
   if (!sh.length && !fo.length && !au.length) body += '<p class="ds-vazio">Ninguém escalado neste dia.</p>';
   let el = document.getElementById('dia-sheet');
@@ -424,7 +424,7 @@ async function render() {
       </div>
       ${offDays.length ? `
         <div class="profile__off-strip">
-          <div class="profile__off-title">🏖 Dias de folga</div>
+          <div class="profile__off-title">Dias de folga</div>
           <div class="profile__off-days">
             ${offDays.map(d=>{
               const wd=WDAYS[new Date(y,m,d).getDay()];
@@ -477,7 +477,6 @@ async function render() {
 
     if (iAmOff) {
       h += `<div class="off-hero">
-        <div class="off-hero__icon">⛱</div>
         <div class="off-hero__text">Folga</div>
         <div class="off-hero__name">${capFirst(aFund.label.split(' ')[0])}</div>
       </div>`;
@@ -506,7 +505,7 @@ async function render() {
       });
       (dd.folgam||[]).filter(inSetor).forEach(k=>{
         const f=fByKey(k);
-        h+=`<div class="off-badge" style="background:var(--green);border-color:var(--green)">⛱ FOLGA: ${capFirst(f.label.split(' ')[0])}</div>`;
+        h+=`<div class="off-badge" style="background:var(--green);border-color:var(--green)">FOLGA: ${capFirst(f.label.split(' ')[0])}</div>`;
       });
       (dd.ausencias||[]).filter(a=>(!isF||a.key===filter) && inSetor(a.key)).forEach(a=>{
         const f=fByKey(a.key);
@@ -529,7 +528,7 @@ async function render() {
           <div class="legend__sw" style="background:${f.bg};border-color:${f.text}"></div>
           ${f.label}
         </div>`).join('')}
-      <div class="legend__off" style="background:var(--green);border-color:var(--green)">⛱ Folga</div>
+      <div class="legend__off" style="background:var(--green);border-color:var(--green)">Folga</div>
       ${AUSENCIAS.map(a=>`
         <div class="legend__item legend__item--aus" style="background:${a.bg};color:${a.text};border-color:${a.border}">
           <span>${a.icon}</span>${a.label}

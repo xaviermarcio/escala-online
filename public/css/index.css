@@ -714,3 +714,13 @@ body.ds-aberto{overflow:hidden}
   .cal-day .chip__n{font-size:.5625rem;letter-spacing:-.02em;word-break:normal;overflow-wrap:break-word}
   .cal-day .chip__t{font-size:.5rem!important;letter-spacing:-.03em}
 }
+
+/* Folga em destaque no popup do dia */
+.ds-folga-box{margin:18px 0 4px;border-radius:16px;background:#16a34a;color:#fff;padding:12px 14px 6px;box-shadow:0 6px 18px rgba(22,163,74,.35)}
+.ds-folga-box__h{display:flex;align-items:center;gap:8px;font-size:.875rem;font-weight:900;letter-spacing:.12em;margin-bottom:4px}
+.ds-folga-box__h em{font-style:normal;background:#fff;color:#166534;border-radius:999px;padding:1px 9px;font-size:.8125rem;letter-spacing:0}
+.ds-folga-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 0;border-top:1px solid rgba(255,255,255,.28)}
+.ds-folga-row__n{font-size:1.375rem;font-weight:900;line-height:1.15}
+.ds-folga-row__n small{display:block;font-size:.8125rem;font-weight:700;opacity:.85}
+.ds-folga-row__t{background:#fff;color:#166534;border-radius:10px;padding:6px 14px;font-size:1.0625rem;font-weight:900;letter-spacing:.06em}
+@media (max-width:640px) and (orientation:portrait){ .cal-day .off-badge{font-size:.5rem;letter-spacing:-.03em;word-break:normal;overflow-wrap:normal;padding:2px 1px;text-align:center} }
